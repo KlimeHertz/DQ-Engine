@@ -8,6 +8,8 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 class Secrets:
     def __init__(self):
+        # the salt should be stored securely and should be unique for each user or application
+        #todo : make the salt random and store it securly
         self.salt = b'\x92\xae\x9e\x12\x04\xac\x11\xee'  
         
     def generateKeyFromPassword(self, password: str) -> Union[errors, bytes]:
@@ -27,7 +29,7 @@ class Secrets:
             return base64.urlsafe_b64encode(kdf.derive(password.encode()))
         
         except Exception as e:
-            return errors("E005")
+            return errors("E006")
         
         
     def decryptFile(self, filePath: str, password: str) -> Union[errors, str]:
@@ -62,6 +64,21 @@ class Secrets:
         except Exception as e:
             return errors("E006")
         
+    def encryptString(self, data: str, password: str) -> Union[errors, bytes]:
+        """
+        Encrypts a string using the provided key.
+        @param data : The string data to encrypt.
+        @param password : The password to generate the key from.
+        @return : The encrypted data as bytes or an error object if encryption fails.
+        """
+        try:
+            key = self.generateKeyFromPassword(password)
+            fernet = Fernet(key)
+            encrypted_data = fernet.encrypt(data.encode())
+            return encrypted_data
+        except Exception as e:
+            return errors("E006")
+        
     
     def decryptJsonFile(self, filePath: str, password: str) -> Union[errors, dict]:
         """
@@ -79,7 +96,7 @@ class Secrets:
             return errors("E006")
         
         
-    def encyprtAndWriteStringToFile(self, filePath: str, password: str, data: str) -> Union[errors, bool]:
+    def encryptAndWriteStringToFile(self, filePath: str, password: str, data: str) -> Union[errors, bool]:
         """
         Encrypts a string and writes it to a file.
         @param filePath : The path to the file to write the encrypted data to.
