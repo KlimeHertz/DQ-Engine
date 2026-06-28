@@ -30,31 +30,7 @@ class errors:
     without modifying this file.
     """
 
-    _registry: dict[str, _ErrorEntry] = {
-        # Filesystem / context
-        "E001": _ErrorEntry("Invalid rules file",                ErrorSeverity.ERROR),
-        "E002": _ErrorEntry("Failed to create working directory", ErrorSeverity.ERROR),
-        "E003": _ErrorEntry("Failed to create input directory",  ErrorSeverity.ERROR),
-        "E004": _ErrorEntry("Failed to create output directory", ErrorSeverity.ERROR),
-        "E007": _ErrorEntry("Failed to move file",               ErrorSeverity.ERROR),
-        "E008": _ErrorEntry("Failed to delete file",             ErrorSeverity.ERROR),
-        "E009": _ErrorEntry("Failed to create file",             ErrorSeverity.ERROR),
-        "E010": _ErrorEntry("Failed to create directory",        ErrorSeverity.ERROR),
-        "E011": _ErrorEntry("Failed to delete directory",        ErrorSeverity.ERROR),
-        "E012": _ErrorEntry("Failed to list files in directory", ErrorSeverity.ERROR),
-        # Encryption / secrets
-        "E005": _ErrorEntry("Failed to generate key from password", ErrorSeverity.ERROR),
-        "E006": _ErrorEntry("Failed to encrypt or decrypt file",    ErrorSeverity.ERROR),
-        
-        # DB connectors error codes
-        "E013": _ErrorEntry("Failed to connect to SQLite database",  ErrorSeverity.ERROR),
-        "E014": _ErrorEntry("No active database connection",         ErrorSeverity.ERROR),
-        "E015": _ErrorEntry("Failed to execute database query",      ErrorSeverity.ERROR),
-        "E016": _ErrorEntry("Failed to register context in database", ErrorSeverity.ERROR),
-        "E018": _ErrorEntry("No record found with the specified criteria", ErrorSeverity.ERROR),
-        # Excel connector error codes
-        "E017": _ErrorEntry("Failed to read Excel file",                ErrorSeverity.ERROR),
-    }
+    _registry: dict[str, _ErrorEntry] = {}
 
     def __init__(self, error_code: str, details: Optional[str] = None) -> None:
         self.error_code = error_code

@@ -1,11 +1,18 @@
 import json
 import os
 from yaml import SafeLoader, load
-from source.helpers.errors import errors
+from source.helpers.errors import errors, ErrorSeverity
 from source.logger import configure_run
 from typing import Union
 import uuid
 from source.bootstrap.connectors import SQLiteConnector
+
+errors.register("E001", "Invalid rules file",                     ErrorSeverity.ERROR)
+errors.register("E002", "Failed to create working directory",      ErrorSeverity.ERROR)
+errors.register("E003", "Failed to create input directory",       ErrorSeverity.ERROR)
+errors.register("E004", "Failed to create output directory",      ErrorSeverity.ERROR)
+errors.register("E016", "Failed to register context in database", ErrorSeverity.ERROR)
+errors.register("E018", "No record found with the specified criteria", ErrorSeverity.ERROR)
 
 _DB_COLUMNS = ("id", "clientName", "workingDir", "inputDir", "outputDir", "rulesConfig", "runId")
 

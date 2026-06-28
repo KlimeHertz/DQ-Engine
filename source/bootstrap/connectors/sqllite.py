@@ -1,5 +1,9 @@
 import sqlite3
-from source.helpers.errors import errors
+from source.helpers.errors import errors, ErrorSeverity
+
+errors.register("E013", "Failed to connect to SQLite database", ErrorSeverity.ERROR)
+errors.register("E014", "No active database connection",        ErrorSeverity.ERROR)
+errors.register("E015", "Failed to execute database query",     ErrorSeverity.ERROR)
 
 class SQLiteConnector:
     def __init__(self, db_path):

@@ -21,10 +21,12 @@ class HistoryManager:
     """
 
     def __init__(self):
-        self.db_connector = SQLiteConnector("DQEngine.db")
+        pass
         
-    def logProcessedFile(self, params : dict) -> Union[bool, errors]:
+    @classmethod
+    def logProcessedFile(cls, params : dict) -> Union[bool, errors]:
         """
+        class method
         Logs a processed file into the database.
         
         @param params : A dictionary containing details of the processed file.
@@ -35,8 +37,32 @@ class HistoryManager:
                 INSERT INTO processed_files (id, run_id, client_name, file_path, sheet_name, extension, file_name, status, error_code, error_msg, rowCount, columnCount, execution_time_s)
                 VALUES (:id, :run_id, :client_name, :file_path, :sheet_name, :extension, :file_name, :status, :error_code, :error_msg, :rowCount, :columnCount, :execution_time_s)
             """
-            self.db_connector.execute_query(query, params)
+            db_connector =SQLiteConnector("DQEngine.db")
+            db_connector.execute_query(query, params)
+            
             _logger.info(f"Logged processed file: {params.get('file_name')} with status: {params.get('status')}")
             return True
         except Exception as e:
             return errors("E021", f"Failed to log processed file: {e}")
+        
+    @classmethod
+    def logProcessedFileMetadata(cls, params : dict) -> Union[bool, errors]:
+        """
+        class method
+        Logs metadata of a processed file into the database.
+        
+        @param params : A dictionary containing metadata details of the processed file.
+        @return : True if the log was successful, False otherwise.
+        """
+        try:
+            query = """
+                INSERT INTO processed_files_metadata (id, run_id, client_name, file_path, sheet_name, extension, file_name, sheets, header, rowCount, columnCount)
+                VALUES (:id, :run_id, :client_name, :file_path, :sheet_name, :extension, :file_name, :sheets, :header, :rowCount, :columnCount)
+            """
+            db_connector = SQLiteConnector("DQEngine.db")
+            db_connector.execute_query(query, params)
+            
+            _logger.info(f"Logged metadata for processed file: {params.get('file_name')}")
+            return True
+        except Exception as e:
+            return errors("E021", f"Failed to log processed file metadata: {e}")

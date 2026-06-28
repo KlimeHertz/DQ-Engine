@@ -1,10 +1,14 @@
 from typing import Union
 import json
-from source.helpers.errors import errors
+from source.helpers.errors import errors, ErrorSeverity
 import base64
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+
+errors.register("E005", "Failed to generate key from password", ErrorSeverity.ERROR)
+errors.register("E006", "Failed to encrypt or decrypt file",    ErrorSeverity.ERROR)
 
 class Secrets:
     def __init__(self):
@@ -29,7 +33,7 @@ class Secrets:
             return base64.urlsafe_b64encode(kdf.derive(password.encode()))
         
         except Exception as e:
-            return errors("E006", str(e))
+            return errors("E005", str(e))
         
         
     def decryptFile(self, filePath: str, password: str) -> Union[errors, str]:

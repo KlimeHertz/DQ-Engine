@@ -1,6 +1,13 @@
 import os
 from typing import Union
-from source.helpers.errors import errors
+from source.helpers.errors import errors, ErrorSeverity
+
+errors.register("E007", "Failed to move file",               ErrorSeverity.ERROR)
+errors.register("E008", "Failed to delete file",             ErrorSeverity.ERROR)
+errors.register("E009", "Failed to create file",             ErrorSeverity.ERROR)
+errors.register("E010", "Failed to create directory",        ErrorSeverity.ERROR)
+errors.register("E011", "Failed to delete directory",        ErrorSeverity.ERROR)
+errors.register("E012", "Failed to list files in directory", ErrorSeverity.ERROR)
 
 class fileManager:
     def __init__(self):
