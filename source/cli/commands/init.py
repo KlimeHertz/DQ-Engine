@@ -5,6 +5,7 @@ from source.helpers.secrets import Secrets
 from source.helpers.errors import errors
 from source.helpers.filemanager import fileManager
 from source.logger import configure_run
+from source.bootstrap.connectors.sqllite import SQLiteConnector
    
     
 @app.command()
@@ -35,8 +36,11 @@ def __init__(clientName: str = typer.Option(..., help="The name of the project o
         secrets = Secrets()
         secrets.encryptFile(environmentConfig, password)
         fileManager.moveFile(environmentConfig, inputDir + "/environment_config.enc")
+    
+    db = SQLiteConnector("DQEngine.db")
+    db.execute_query("CREATE TABLE IF NOT EXISTS processed_files (id TEXT PRIMARY KEY,run_id TEXT, client_name TEXT, file_path TEXT, sheet_name TEXT, extension TEXT, file_name TEXT, processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, status TEXT, error_code TEXT, error_msg TEXT, rowCount INTEGER, columnCount INTEGER, execution_time_s REAL)")
         
     ctx = context(clientName, workingDir, inputDir, outputDir, rulesConfig)
+    
     if ctx.result is True:
         configure_run(ctx.outputDir, ctx.runId)
-        

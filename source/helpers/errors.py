@@ -1,6 +1,10 @@
 from enum import Enum
 from typing import NamedTuple, Optional
 
+from source.logger import get_logger
+
+_logger = get_logger("errors")
+
 
 class ErrorSeverity(Enum):
     WARNING  = "WARNING"
@@ -62,6 +66,17 @@ class errors:
         else:
             self.error_msg = "Unknown error"
             self.severity  = ErrorSeverity.ERROR
+
+        msg = f"{self.error_code}: {self.error_msg}"
+        if self.details:
+            msg += f" | {self.details}"
+
+        if self.severity == ErrorSeverity.WARNING:
+            _logger.warning(msg)
+        elif self.severity == ErrorSeverity.CRITICAL:
+            _logger.critical(msg)
+        else:
+            _logger.error(msg)
 
     # ------------------------------------------------------------------
     # Class-level helpers

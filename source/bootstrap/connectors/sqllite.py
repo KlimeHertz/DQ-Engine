@@ -16,6 +16,7 @@ class SQLiteConnector:
     def execute_query(self, query, params=None):
         """
         Executes an SQL query on the connected SQLite database.
+        
         @param query : The SQL query to be executed.
         @param params : Optional parameters for parameterized queries.
         @return : The result of the query execution, or an error object if the execution fails.

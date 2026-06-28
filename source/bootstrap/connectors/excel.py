@@ -106,3 +106,20 @@ class ExcelLoader:
         
         except Exception as e:
             return errors("E017", str(e))
+        
+    def readExcelMetaData(self) -> Union[errors, dict[str, list[str]]]:
+        """
+        Returns sheet names mapped to their header row column names.
+
+        @return : {"SheetName": ["col1", "col2", ...], ...}, or errors on failure.
+        """
+        try:
+            workbook = px.load_workbook(self.file_path, data_only=True)
+            result = {}
+            for name in workbook.sheetnames:
+                ws = workbook[name]
+                first_row = next(ws.iter_rows(min_row=1, max_row=1), None)
+                result[name] = [cell.value for cell in first_row] if first_row else []
+            return result
+        except Exception as e:
+            return errors("E017", str(e))
