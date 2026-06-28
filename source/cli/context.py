@@ -3,7 +3,8 @@ import os
 from yaml import SafeLoader, load
 from source.helpers.errors import errors
 from typing import Union
-
+import uuid
+from source.bootstrap.connectors import SQLiteConnector
 class context:
     
     """
@@ -22,6 +23,7 @@ class context:
         self.inputDir = inputDir or os.path.join(workingDir, "input")
         self.outputDir = outputDir or os.path.join(workingDir, "output")
         self.rulesConfig = rulesConfig
+        self.runId = str(uuid.uuid4())
         self.error = None
 
         self.result = self.__createContext()
@@ -35,13 +37,16 @@ class context:
             "workingDir": self.workingDir,
             "inputDir": self.inputDir,
             "outputDir": self.outputDir,
-            "rulesConfig": self.rulesConfig
+            "rulesConfig": self.rulesConfig,
+            "runId": self.runId
         }
         
         self.error = [self.__createWorkingDir(), self.__createInputDir(), self.__createOutputDir(), self.__verifyRules()]
         
             
         if self.error == [True, True, True, True]:
+            self.__registerContextInDb()
+            
             with open(f"{self.outputDir}/context.json", "w") as f:
                 json.dump(contextObj, f, indent=4)
             return True
@@ -54,7 +59,26 @@ class context:
         @return : True if the context was created successfully, or a list of error objects if any step fails.
         """
         return self.result
-            
+    
+    def __registerContextInDb(self) -> Union[errors, bool]:
+        try:
+            db = SQLiteConnector("DQEngine.db")
+            db.connect()
+            db.execute_query(
+                "CREATE TABLE IF NOT EXISTS context "
+                "(id TEXT PRIMARY KEY, clientName TEXT, workingDir TEXT, "
+                "inputDir TEXT, outputDir TEXT, rulesConfig TEXT, runId TEXT)"
+            )
+            db.execute_query(
+                "INSERT INTO context (id, clientName, workingDir, inputDir, outputDir, rulesConfig, runId) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (self.runId, self.clientName, self.workingDir, self.inputDir, self.outputDir, self.rulesConfig, self.runId)
+            )
+            db.close()
+            return True
+        except Exception as e:
+            return errors("E016", str(e))
+
     def __verifyRules(self) -> Union[errors, bool]:
         """
         Verifies the .yaml file containing rules if it is valid and with no errors.

@@ -3,7 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 
 import yaml
 
@@ -18,12 +18,25 @@ def make_rules_file(directory: str, content: dict = None) -> str:
     return path
 
 
+def make_mock_db():
+    """Returns a mock SQLiteConnector instance with all methods pre-configured."""
+    mock_db = MagicMock()
+    mock_db.connect.return_value = None
+    mock_db.execute_query.return_value = []
+    mock_db.close.return_value = None
+    return mock_db
+
+
 class TestContextDefaults(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self.rules_file = make_rules_file(self.tmpdir)
+        self.db_patcher = patch("source.cli.context.SQLiteConnector")
+        mock_cls = self.db_patcher.start()
+        mock_cls.return_value = make_mock_db()
 
     def tearDown(self):
+        self.db_patcher.stop()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_input_dir_defaults_to_workingdir_input(self):
@@ -49,8 +62,12 @@ class TestContextSuccess(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self.rules_file = make_rules_file(self.tmpdir)
+        self.db_patcher = patch("source.cli.context.SQLiteConnector")
+        mock_cls = self.db_patcher.start()
+        mock_cls.return_value = make_mock_db()
 
     def tearDown(self):
+        self.db_patcher.stop()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_result_is_true(self):
@@ -94,8 +111,12 @@ class TestContextSuccess(unittest.TestCase):
 class TestContextRulesVerification(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
+        self.db_patcher = patch("source.cli.context.SQLiteConnector")
+        mock_cls = self.db_patcher.start()
+        mock_cls.return_value = make_mock_db()
 
     def tearDown(self):
+        self.db_patcher.stop()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_valid_yaml_passes(self):
@@ -157,6 +178,89 @@ class TestContextDirectoryFailures(unittest.TestCase):
         ctx = context("client", self.tmpdir, None, None, self.rules_file)
         self.assertIsInstance(ctx.result, list)
         self.assertEqual(len(ctx.result), 4)
+
+
+class TestContextRegisterInDb(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.rules_file = make_rules_file(self.tmpdir)
+        self.db_patcher = patch("source.cli.context.SQLiteConnector")
+        self.MockSQLiteConnector = self.db_patcher.start()
+        self.mock_db = make_mock_db()
+        self.MockSQLiteConnector.return_value = self.mock_db
+
+    def tearDown(self):
+        self.db_patcher.stop()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_db_is_called_on_successful_context(self):
+        context("client", self.tmpdir, None, None, self.rules_file)
+        self.MockSQLiteConnector.assert_called_once_with("DQEngine.db")
+        self.mock_db.connect.assert_called_once()
+
+    def test_create_table_is_executed(self):
+        context("client", self.tmpdir, None, None, self.rules_file)
+        first_call = self.mock_db.execute_query.call_args_list[0]
+        self.assertIn("CREATE TABLE IF NOT EXISTS context", first_call.args[0])
+
+    def test_insert_is_executed_with_correct_fields(self):
+        ctx = context("MyClient", self.tmpdir, None, None, self.rules_file)
+        insert_call = self.mock_db.execute_query.call_args_list[1]
+        params = insert_call.args[1]
+        self.assertIn("MyClient", params)
+        self.assertIn(self.tmpdir, params)
+        self.assertIn(ctx.inputDir, params)
+        self.assertIn(ctx.outputDir, params)
+        self.assertIn(self.rules_file, params)
+
+    def test_run_id_is_stored_in_db(self):
+        ctx = context("client", self.tmpdir, None, None, self.rules_file)
+        insert_call = self.mock_db.execute_query.call_args_list[1]
+        params = insert_call.args[1]
+        self.assertIn(ctx.runId, params)
+
+    def test_run_id_is_valid_uuid(self):
+        import uuid
+        ctx = context("client", self.tmpdir, None, None, self.rules_file)
+        try:
+            uuid.UUID(ctx.runId)
+        except ValueError:
+            self.fail(f"runId '{ctx.runId}' is not a valid UUID")
+
+    def test_db_is_closed_after_operations(self):
+        context("client", self.tmpdir, None, None, self.rules_file)
+        self.mock_db.close.assert_called_once()
+
+    def test_db_not_called_when_setup_fails(self):
+        ctx = context("client", self.tmpdir, None, None, "/nonexistent/rules.yaml")
+        self.MockSQLiteConnector.assert_not_called()
+        self.assertIsInstance(ctx.result, list)
+
+    def test_db_connect_failure_is_handled(self):
+        self.mock_db.connect.side_effect = Exception("Connection refused")
+        ctx = context("client", self.tmpdir, None, None, self.rules_file)
+        # DB failure is best-effort: context.json is still written and result is True
+        self.assertTrue(ctx.result)
+
+    def test_create_table_failure_is_handled(self):
+        self.mock_db.execute_query.side_effect = Exception("Disk full")
+        ctx = context("client", self.tmpdir, None, None, self.rules_file)
+        self.assertTrue(ctx.result)
+
+    def test_insert_failure_is_handled(self):
+        self.mock_db.execute_query.side_effect = [[], Exception("Constraint violation")]
+        ctx = context("client", self.tmpdir, None, None, self.rules_file)
+        self.assertTrue(ctx.result)
+
+    def test_context_json_written_even_if_db_fails(self):
+        self.mock_db.connect.side_effect = Exception("Connection refused")
+        ctx = context("client", self.tmpdir, None, None, self.rules_file)
+        self.assertTrue(os.path.exists(os.path.join(ctx.outputDir, "context.json")))
+
+    def test_each_run_gets_unique_run_id(self):
+        ctx1 = context("client", self.tmpdir, None, None, self.rules_file)
+        ctx2 = context("client", self.tmpdir, None, None, self.rules_file)
+        self.assertNotEqual(ctx1.runId, ctx2.runId)
 
 
 if __name__ == "__main__":

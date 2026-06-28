@@ -33,9 +33,20 @@ class errors:
         "E003": _ErrorEntry("Failed to create input directory",  ErrorSeverity.ERROR),
         "E004": _ErrorEntry("Failed to create output directory", ErrorSeverity.ERROR),
         "E007": _ErrorEntry("Failed to move file",               ErrorSeverity.ERROR),
+        "E008": _ErrorEntry("Failed to delete file",             ErrorSeverity.ERROR),
+        "E009": _ErrorEntry("Failed to create file",             ErrorSeverity.ERROR),
+        "E010": _ErrorEntry("Failed to create directory",        ErrorSeverity.ERROR),
+        "E011": _ErrorEntry("Failed to delete directory",        ErrorSeverity.ERROR),
+        "E012": _ErrorEntry("Failed to list files in directory", ErrorSeverity.ERROR),
         # Encryption / secrets
         "E005": _ErrorEntry("Failed to generate key from password", ErrorSeverity.ERROR),
         "E006": _ErrorEntry("Failed to encrypt or decrypt file",    ErrorSeverity.ERROR),
+        
+        # DB connectors error codes
+        "E013": _ErrorEntry("Failed to connect to SQLite database",  ErrorSeverity.ERROR),
+        "E014": _ErrorEntry("No active database connection",         ErrorSeverity.ERROR),
+        "E015": _ErrorEntry("Failed to execute database query",      ErrorSeverity.ERROR),
+        "E016": _ErrorEntry("Failed to register context in database", ErrorSeverity.ERROR),
     }
 
     def __init__(self, error_code: str, details: Optional[str] = None) -> None:
