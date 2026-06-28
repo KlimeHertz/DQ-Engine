@@ -29,7 +29,7 @@ class Secrets:
             return base64.urlsafe_b64encode(kdf.derive(password.encode()))
         
         except Exception as e:
-            return errors("E006")
+            return errors("E006", str(e))
         
         
     def decryptFile(self, filePath: str, password: str) -> Union[errors, str]:
@@ -47,7 +47,7 @@ class Secrets:
             decrypted_data = fernet.decrypt(encrypted_data)
             return decrypted_data.decode()
         except Exception as e:
-            return errors("E006")
+            return errors("E006", str(e))
         
     def decryptString(self, encrypted_data: bytes, password: str) -> Union[errors, str]:
         """
@@ -62,7 +62,7 @@ class Secrets:
             decrypted_data = fernet.decrypt(encrypted_data)
             return decrypted_data.decode()
         except Exception as e:
-            return errors("E006")
+            return errors("E006", str(e))
         
     def encryptString(self, data: str, password: str) -> Union[errors, bytes]:
         """
@@ -77,7 +77,7 @@ class Secrets:
             encrypted_data = fernet.encrypt(data.encode())
             return encrypted_data
         except Exception as e:
-            return errors("E006")
+            return errors("E006", str(e))
         
     
     def decryptJsonFile(self, filePath: str, password: str) -> Union[errors, dict]:
@@ -93,7 +93,7 @@ class Secrets:
                 return decrypted_data
             return json.loads(decrypted_data)
         except Exception as e:
-            return errors("E006")
+            return errors("E006", str(e))
         
         
     def encryptAndWriteStringToFile(self, filePath: str, password: str, data: str) -> Union[errors, bool]:
@@ -112,7 +112,7 @@ class Secrets:
                 f.write(encrypted_data)
             return True
         except Exception as e:
-            return errors("E006")
+            return errors("E006", str(e))
         
     def encryptFile(self, filePath: str, password: str) -> Union[errors, bool]:
         """
@@ -131,4 +131,4 @@ class Secrets:
                 f.write(encrypted_data)
             return True
         except Exception as e:
-            return errors("E006")
+            return errors("E006", str(e))

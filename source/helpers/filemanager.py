@@ -18,4 +18,4 @@ class fileManager:
             os.rename(sourcePath, destinationPath)
             return True
         except Exception as e:
-            return errors("E007")
+            return errors("E007", details=str(e))

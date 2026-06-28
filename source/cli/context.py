@@ -1,6 +1,6 @@
 import json
 import os
-from yaml import Loader, load, dump
+from yaml import SafeLoader, load
 from source.helpers.errors import errors
 from typing import Union
 
@@ -16,26 +16,20 @@ class context:
     @param rulesConfig : Rules Configuration path
     """
     
-    def __init__(self, clientName, workingDir, inputDir, outputDir, rulesConfig) -> Union[list[Union[errors, bool]], bool]:
+    def __init__(self, clientName, workingDir, inputDir, outputDir, rulesConfig) -> None:
         self.clientName = clientName
         self.workingDir = workingDir
-        self.inputDir = inputDir
-        self.outputDir = outputDir
+        self.inputDir = inputDir or os.path.join(workingDir, "input")
+        self.outputDir = outputDir or os.path.join(workingDir, "output")
         self.rulesConfig = rulesConfig
-        
-        if outputDir is None:
-            self.outputDir = os.path.join(workingDir, "output")
-            
-        if inputDir is None:
-            self.inputDir = os.path.join(workingDir, "input")
-            
-        return self.__createContext()
+        self.error = None
+
+        self.result = self.__createContext()
         
     def __createContext(self) -> Union[list[Union[errors, bool]], bool]:
         """
         Creates the context json object and writes it on the root of output directory.
-        """
-        self.error = None
+        """        
         contextObj = {
             "clientName": self.clientName,
             "workingDir": self.workingDir,
@@ -45,15 +39,21 @@ class context:
         }
         
         self.error = [self.__createWorkingDir(), self.__createInputDir(), self.__createOutputDir(), self.__verifyRules()]
-
         
-        with open(f"{self.outputDir}/context.json", "w") as f:
-            json.dump(contextObj, f, indent=4)
             
         if self.error == [True, True, True, True]:
+            with open(f"{self.outputDir}/context.json", "w") as f:
+                json.dump(contextObj, f, indent=4)
             return True
         else:
             return self.error
+        
+    def getResult(self) -> Union[list[Union[errors, bool]], bool]:
+        """
+        Returns the result of the context creation process.
+        @return : True if the context was created successfully, or a list of error objects if any step fails.
+        """
+        return self.result
             
     def __verifyRules(self) -> Union[errors, bool]:
         """
@@ -61,28 +61,28 @@ class context:
         """
         try:
             with open(self.rulesConfig, "r") as f:
-                rules = load(f, Loader=Loader)
+                rules = load(f, Loader=SafeLoader)
             return True
         except Exception as e:
-            return errors("E001")
+            return errors("E001", str(e))
         
     def __createWorkingDir(self) -> Union[errors,bool]:
         try:
             os.makedirs(self.workingDir, exist_ok=True)
             return True
         except Exception as e:
-            return errors("E002")
+            return errors("E002", str(e))
         
     def __createInputDir(self) -> Union[errors,bool]:
         try:
             os.makedirs(self.inputDir, exist_ok=True)
             return True
         except Exception as e:
-            return errors("E003")
+            return errors("E003", str(e))
         
     def __createOutputDir(self) -> Union[errors,bool]:
         try:
             os.makedirs(self.outputDir, exist_ok=True)
             return True
         except Exception as e:
-            return errors("E004")
+            return errors("E004", str(e))

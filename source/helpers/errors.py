@@ -1,27 +1,86 @@
+from enum import Enum
+from typing import NamedTuple, Optional
+
+
+class ErrorSeverity(Enum):
+    WARNING  = "WARNING"
+    ERROR    = "ERROR"
+    CRITICAL = "CRITICAL"
+
+
+class _ErrorEntry(NamedTuple):
+    message:  str
+    severity: ErrorSeverity
+
 
 class errors:
     """
-    This class is responsible for handling errors.
+    Centralised error representation for DQ Engine.
+
+    Error codes follow the pattern E{domain}{index}:
+      E0xx — Filesystem / context
+      E1xx — Encryption / secrets
+      E2xx — Data quality / rules  (reserved for future use)
+
+    New modules can register their own codes at import time via errors.register()
+    without modifying this file.
     """
-    
-    def __init__(self,errorCode):
-        self.error_msg = ""
-        self.error_code = errorCode
-        self.errors_dict = {
-            "E001": "Invalid rules file",
-            "E002": "Failed to create working directory",
-            "E003": "Failed to create input directory",
-            "E004": "Failed to create output directory",
-            "E005": "Failed to generate key from password",
-            "E006": "Failed to encrypt or decrypt file",
-            "E007": "Failed to move file"
-        }
-        
+
+    _registry: dict[str, _ErrorEntry] = {
+        # Filesystem / context
+        "E001": _ErrorEntry("Invalid rules file",                ErrorSeverity.ERROR),
+        "E002": _ErrorEntry("Failed to create working directory", ErrorSeverity.ERROR),
+        "E003": _ErrorEntry("Failed to create input directory",  ErrorSeverity.ERROR),
+        "E004": _ErrorEntry("Failed to create output directory", ErrorSeverity.ERROR),
+        "E007": _ErrorEntry("Failed to move file",               ErrorSeverity.ERROR),
+        # Encryption / secrets
+        "E005": _ErrorEntry("Failed to generate key from password", ErrorSeverity.ERROR),
+        "E006": _ErrorEntry("Failed to encrypt or decrypt file",    ErrorSeverity.ERROR),
+    }
+
+    def __init__(self, error_code: str, details: Optional[str] = None) -> None:
+        self.error_code = error_code
+        self.details    = details
+        entry = self._registry.get(error_code)
+        if entry:
+            self.error_msg = entry.message
+            self.severity  = entry.severity
+        else:
+            self.error_msg = "Unknown error"
+            self.severity  = ErrorSeverity.ERROR
+
+    # ------------------------------------------------------------------
+    # Class-level helpers
+    # ------------------------------------------------------------------
+
     @classmethod
-    def getErrorMsg(cls, error_code):
+    def getErrorMsg(cls, error_code: str) -> str:
+        """Returns the message for a given error code without instantiating."""
+        entry = cls._registry.get(error_code)
+        return entry.message if entry else "Unknown error"
+
+    @classmethod
+    def register(cls, error_code: str, message: str,
+                 severity: ErrorSeverity = ErrorSeverity.ERROR) -> None:
         """
-        Returns the error message corresponding to the given error code. 
-        @param error_code : The error code for which to retrieve the message.
-        @return : The error message corresponding to the error code.
+        Registers a new error code at runtime.
+        Use this in new modules so error codes stay decentralised:
+
+            errors.register("E101", "Connector timeout", ErrorSeverity.CRITICAL)
         """
-        return cls.errors_dict.get(error_code, "Unknown error")
+        cls._registry[error_code] = _ErrorEntry(message, severity)
+
+    # ------------------------------------------------------------------
+    # Display
+    # ------------------------------------------------------------------
+
+    def __str__(self) -> str:
+        base = f"[{self.severity.value}] {self.error_code}: {self.error_msg}"
+        return f"{base} — {self.details}" if self.details else base
+
+    def __repr__(self) -> str:
+        return (
+            f"errors(error_code={self.error_code!r}, "
+            f"error_msg={self.error_msg!r}, "
+            f"severity={self.severity!r})"
+        )
