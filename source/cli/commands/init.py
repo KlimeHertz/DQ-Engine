@@ -4,6 +4,7 @@ import typer
 from source.helpers.secrets import Secrets
 from source.helpers.errors import errors
 from source.helpers.filemanager import fileManager
+from source.logger import configure_run
    
     
 @app.command()
@@ -35,6 +36,7 @@ def __init__(clientName: str = typer.Option(..., help="The name of the project o
         secrets.encryptFile(environmentConfig, password)
         fileManager.moveFile(environmentConfig, inputDir + "/environment_config.enc")
         
-    context(clientName, workingDir, inputDir, outputDir, rulesConfig)
+    ctx = context(clientName, workingDir, inputDir, outputDir, rulesConfig)
+    if ctx.result is True:
+        configure_run(ctx.outputDir, ctx.runId)
         
-    

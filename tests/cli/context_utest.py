@@ -263,5 +263,121 @@ class TestContextRegisterInDb(unittest.TestCase):
         self.assertNotEqual(ctx1.runId, ctx2.runId)
 
 
+class TestGetContextByClientName(unittest.TestCase):
+    SAMPLE_ROW = (
+        "run-001", "client1", "/work", "/work/input", "/work/output", "rules.yaml", "run-001"
+    )
+    EXPECTED_DICT = {
+        "id": "run-001",
+        "clientName": "client1",
+        "workingDir": "/work",
+        "inputDir": "/work/input",
+        "outputDir": "/work/output",
+        "rulesConfig": "rules.yaml",
+        "runId": "run-001",
+    }
+
+    def setUp(self):
+        self.db_patcher = patch("source.cli.context.SQLiteConnector")
+        self.MockSQLiteConnector = self.db_patcher.start()
+        self.mock_db = make_mock_db()
+        self.MockSQLiteConnector.return_value = self.mock_db
+
+    def tearDown(self):
+        self.db_patcher.stop()
+
+    def test_returns_list_of_dicts(self):
+        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW]
+        result = context.getContextByClientName("client1")
+        self.assertIsInstance(result, list)
+        self.assertIsInstance(result[0], dict)
+
+    def test_dict_has_all_expected_keys_and_values(self):
+        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW]
+        result = context.getContextByClientName("client1")
+        self.assertEqual(result[0], self.EXPECTED_DICT)
+
+    def test_multiple_rows_all_returned(self):
+        row2 = ("run-002", "client1", "/work2", "/work2/input", "/work2/output", "rules.yaml", "run-002")
+        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW, row2]
+        result = context.getContextByClientName("client1")
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[1]["id"], "run-002")
+
+    def test_no_rows_returns_error(self):
+        self.mock_db.execute_query.return_value = []
+        result = context.getContextByClientName("unknown_client")
+        self.assertIsInstance(result, errors)
+
+    def test_db_failure_returns_error(self):
+        self.mock_db.connect.side_effect = Exception("Connection failed")
+        result = context.getContextByClientName("client1")
+        self.assertIsInstance(result, errors)
+
+    def test_query_filters_by_client_name(self):
+        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW]
+        context.getContextByClientName("client1")
+        call_args = self.mock_db.execute_query.call_args
+        self.assertIn("client1", call_args.args[1])
+
+    def test_db_is_closed_after_query(self):
+        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW]
+        context.getContextByClientName("client1")
+        self.mock_db.close.assert_called_once()
+
+    def test_db_closed_even_when_no_rows(self):
+        self.mock_db.execute_query.return_value = []
+        context.getContextByClientName("client1")
+        self.mock_db.close.assert_called_once()
+
+
+class TestContextLoad(unittest.TestCase):
+    SAMPLE_DICT = {
+        "id": "run-001",
+        "clientName": "client1",
+        "workingDir": "/work",
+        "inputDir": "/work/input",
+        "outputDir": "/work/output",
+        "rulesConfig": "rules.yaml",
+        "runId": "run-001",
+    }
+
+    def setUp(self):
+        self.configure_patcher = patch("source.cli.context.configure_run")
+        self.mock_configure_run = self.configure_patcher.start()
+
+    def tearDown(self):
+        self.configure_patcher.stop()
+
+    def test_returns_context_object(self):
+        result = context.load(self.SAMPLE_DICT)
+        self.assertIsInstance(result, context)
+
+    def test_calls_configure_run_with_output_dir_and_run_id(self):
+        context.load(self.SAMPLE_DICT)
+        self.mock_configure_run.assert_called_once_with("/work/output", "run-001")
+
+    def test_missing_output_dir_returns_error(self):
+        result = context.load({"runId": "run-001"})
+        self.assertIsInstance(result, errors)
+
+    def test_missing_run_id_returns_error(self):
+        result = context.load({"outputDir": "/work/output"})
+        self.assertIsInstance(result, errors)
+
+    def test_empty_dict_returns_error(self):
+        result = context.load({})
+        self.assertIsInstance(result, errors)
+
+    def test_configure_run_failure_returns_error(self):
+        self.mock_configure_run.side_effect = Exception("Logger not initialized")
+        result = context.load(self.SAMPLE_DICT)
+        self.assertIsInstance(result, errors)
+
+    def test_configure_run_not_called_on_missing_keys(self):
+        context.load({"outputDir": "/work/output"})
+        self.mock_configure_run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

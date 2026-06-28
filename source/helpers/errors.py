@@ -47,6 +47,9 @@ class errors:
         "E014": _ErrorEntry("No active database connection",         ErrorSeverity.ERROR),
         "E015": _ErrorEntry("Failed to execute database query",      ErrorSeverity.ERROR),
         "E016": _ErrorEntry("Failed to register context in database", ErrorSeverity.ERROR),
+        "E018": _ErrorEntry("No record found with the specified criteria", ErrorSeverity.ERROR),
+        # Excel connector error codes
+        "E017": _ErrorEntry("Failed to read Excel file",                ErrorSeverity.ERROR),
     }
 
     def __init__(self, error_code: str, details: Optional[str] = None) -> None:
