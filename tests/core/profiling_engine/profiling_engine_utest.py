@@ -1,0 +1,289 @@
+import unittest
+import polars as pl
+from source.core.profiling_engine.profiling_engine import profilingEngine
+from source.helpers.errors import errors
+
+
+class TestProfilingEngineInit(unittest.TestCase):
+    def test_z_scores_initialized_as_empty_dict(self):
+        engine = profilingEngine()
+        self.assertIsInstance(engine.z_scores, dict)
+        self.assertEqual(len(engine.z_scores), 0)
+
+    def test_instances_have_independent_z_scores(self):
+        engine1 = profilingEngine()
+        engine2 = profilingEngine()
+        engine1.z_scores["col"] = pl.Series([1.0, 2.0])
+        self.assertNotIn("col", engine2.z_scores)
+
+
+class TestZScore(unittest.TestCase):
+    def setUp(self):
+        self.engine = profilingEngine()
+
+    def test_returns_series_for_valid_column(self):
+        df = pl.DataFrame({"values": [1.0, 2.0, 3.0, 4.0, 5.0]})
+        result = self.engine.z_score(df, "values")
+        self.assertIsInstance(result, pl.Series)
+
+    def test_returns_correct_length(self):
+        df = pl.DataFrame({"values": [1.0, 2.0, 3.0, 4.0, 5.0]})
+        result = self.engine.z_score(df, "values")
+        self.assertEqual(len(result), 5)
+
+    def test_mean_of_z_scores_is_approximately_zero(self):
+        df = pl.DataFrame({"values": [1.0, 2.0, 3.0, 4.0, 5.0]})
+        result = self.engine.z_score(df, "values")
+        self.assertAlmostEqual(result.mean(), 0.0, places=10)
+
+    def test_std_of_z_scores_is_approximately_one(self):
+        df = pl.DataFrame({"values": [1.0, 2.0, 3.0, 4.0, 5.0]})
+        result = self.engine.z_score(df, "values")
+        self.assertAlmostEqual(result.std(), 1.0, places=10)
+
+    def test_known_z_score_values(self):
+        # mean=3, std=2 (sample)
+        df = pl.DataFrame({"a": [1.0, 3.0, 5.0]})
+        result = self.engine.z_score(df, "a")
+        self.assertAlmostEqual(result[0], -1.0, places=10)
+        self.assertAlmostEqual(result[1], 0.0, places=10)
+        self.assertAlmostEqual(result[2], 1.0, places=10)
+
+    def test_nonexistent_column_returns_errors(self):
+        df = pl.DataFrame({"values": [1.0, 2.0]})
+        result = self.engine.z_score(df, "missing")
+        self.assertIsInstance(result, errors)
+
+    def test_nonexistent_column_error_code(self):
+        df = pl.DataFrame({"values": [1.0, 2.0]})
+        result = self.engine.z_score(df, "missing")
+        self.assertEqual(result.error_code, "E030")
+
+    def test_constant_column_returns_nan_z_scores(self):
+        # std=0 → (x - mean) / 0 = 0/0 = NaN
+        df = pl.DataFrame({"constant": [5.0, 5.0, 5.0]})
+        result = self.engine.z_score(df, "constant")
+        self.assertIsInstance(result, pl.Series)
+        self.assertTrue(result.is_nan().all())
+
+    def test_integer_column_works(self):
+        df = pl.DataFrame({"ints": [10, 20, 30]})
+        result = self.engine.z_score(df, "ints")
+        self.assertIsInstance(result, pl.Series)
+
+    def test_uses_specified_column_in_multicolumn_df(self):
+        # Linearly scaled columns share the same z-score shape
+        df = pl.DataFrame({
+            "a": [1.0, 2.0, 3.0],
+            "b": [100.0, 200.0, 300.0],
+        })
+        result_a = self.engine.z_score(df, "a")
+        result_b = self.engine.z_score(df, "b")
+        for i in range(3):
+            self.assertAlmostEqual(result_a[i], result_b[i], places=10)
+
+    def test_does_not_modify_z_scores_dict(self):
+        df = pl.DataFrame({"values": [1.0, 2.0, 3.0]})
+        self.engine.z_score(df, "values")
+        self.assertEqual(self.engine.z_scores, {})
+
+
+class TestOutliersCount(unittest.TestCase):
+    def setUp(self):
+        self.engine = profilingEngine()
+        # 15 tightly clustered points + 1 extreme outlier — z(1000) ≈ 3.75
+        self.df = pl.DataFrame({"values": [1.0] * 15 + [1000.0]})
+        self.engine.z_scores["values"] = self.engine.z_score(self.df, "values")
+
+    def test_returns_int_for_valid_column(self):
+        result = self.engine.outliersCount(self.df, "values")
+        self.assertIsInstance(result, int)
+
+    def test_detects_single_outlier(self):
+        result = self.engine.outliersCount(self.df, "values")
+        self.assertEqual(result, 1)
+
+    def test_no_outliers_returns_zero(self):
+        engine = profilingEngine()
+        df = pl.DataFrame({"values": [1.0, 2.0, 3.0, 4.0, 5.0]})
+        engine.z_scores["values"] = engine.z_score(df, "values")
+        self.assertEqual(engine.outliersCount(df, "values"), 0)
+
+    def test_custom_threshold_lowers_outlier_bar(self):
+        engine = profilingEngine()
+        df = pl.DataFrame({"values": [1.0, 2.0, 3.0, 4.0, 5.0]})
+        engine.z_scores["values"] = engine.z_score(df, "values")
+        count_tight = engine.outliersCount(df, "values", threshold=1.0)
+        count_default = engine.outliersCount(df, "values", threshold=3.0)
+        self.assertGreaterEqual(count_tight, count_default)
+
+    def test_default_threshold_matches_explicit_3(self):
+        result_default = self.engine.outliersCount(self.df, "values")
+        result_explicit = self.engine.outliersCount(self.df, "values", threshold=3.0)
+        self.assertEqual(result_default, result_explicit)
+
+    def test_nonexistent_column_returns_errors(self):
+        result = self.engine.outliersCount(self.df, "nonexistent")
+        self.assertIsInstance(result, errors)
+
+    def test_nonexistent_column_error_code(self):
+        result = self.engine.outliersCount(self.df, "nonexistent")
+        self.assertEqual(result.error_code, "E030")
+
+    def test_unprofiled_column_returns_errors(self):
+        engine = profilingEngine()
+        df = pl.DataFrame({"values": [1.0, 2.0, 3.0]})
+        result = engine.outliersCount(df, "values")
+        self.assertIsInstance(result, errors)
+
+    def test_unprofiled_column_error_code(self):
+        engine = profilingEngine()
+        df = pl.DataFrame({"values": [1.0, 2.0, 3.0]})
+        result = engine.outliersCount(df, "values")
+        self.assertEqual(result.error_code, "E030")
+
+
+class TestProfileData(unittest.TestCase):
+    def setUp(self):
+        self.engine = profilingEngine()
+
+    def test_returns_dict_for_valid_dataframe(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertIsInstance(result, dict)
+
+    def test_result_contains_statistic_key(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertIn("statistic", result)
+
+    def test_result_contains_null_percentage_key(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertIn("null_percentage", result)
+
+    def test_result_contains_distinct_count_key(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertIn("distinct_count", result)
+
+    def test_result_contains_unique_count_key(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertIn("unique_count", result)
+
+    def test_outlier_count_key_present_for_float_column(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertIn("outlier_count_x", result)
+
+    def test_outlier_count_key_present_for_int_column(self):
+        df = pl.DataFrame({"x": [1, 2, 3]})
+        result = self.engine.profileData(df)
+        self.assertIn("outlier_count_x", result)
+
+    def test_no_outlier_count_key_for_string_column(self):
+        df = pl.DataFrame({"name": ["a", "b", "c"]})
+        result = self.engine.profileData(df)
+        self.assertNotIn("outlier_count_name", result)
+
+    def test_z_scores_populated_for_numeric_column(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        self.engine.profileData(df)
+        self.assertIn("x", self.engine.z_scores)
+
+    def test_z_scores_not_populated_for_string_column(self):
+        df = pl.DataFrame({"name": ["a", "b", "c"]})
+        self.engine.profileData(df)
+        self.assertNotIn("name", self.engine.z_scores)
+
+    def test_null_percentage_correct(self):
+        df = pl.DataFrame({"x": [1.0, None, None, 4.0]})
+        result = self.engine.profileData(df)
+        self.assertAlmostEqual(result["null_percentage"][0], 50.0)
+
+    def test_null_percentage_zero_when_no_nulls(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertAlmostEqual(result["null_percentage"][0], 0.0)
+
+    def test_null_percentage_has_one_entry_per_column(self):
+        df = pl.DataFrame({"a": [1.0, 2.0], "b": [3.0, 4.0]})
+        result = self.engine.profileData(df)
+        self.assertEqual(len(result["null_percentage"]), 2)
+
+    def test_distinct_count_correct(self):
+        df = pl.DataFrame({"x": [1.0, 1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertEqual(result["distinct_count"][0], 3)
+
+    def test_distinct_count_has_one_entry_per_column(self):
+        df = pl.DataFrame({"a": [1.0, 2.0], "b": [3.0, 4.0]})
+        result = self.engine.profileData(df)
+        self.assertEqual(len(result["distinct_count"]), 2)
+
+    def test_unique_count_is_int(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertIsInstance(result["unique_count"], int)
+
+    def test_unique_count_all_unique_rows(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertEqual(result["unique_count"], 3)
+
+    def test_unique_count_with_duplicate_rows(self):
+        df = pl.DataFrame({"x": [1.0, 1.0, 3.0]})
+        result = self.engine.profileData(df)
+        # Only the row with x=3 is unique; the two x=1 rows are duplicates
+        self.assertEqual(result["unique_count"], 1)
+
+    def test_outlier_count_detects_outlier(self):
+        # 15 tightly clustered points + 1 extreme outlier — z(1000) ≈ 3.75
+        df = pl.DataFrame({"x": [1.0] * 15 + [1000.0]})
+        result = self.engine.profileData(df)
+        self.assertEqual(result["outlier_count_x"], 1)
+
+    def test_outlier_count_is_int(self):
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertIsInstance(result["outlier_count_x"], int)
+
+    def test_empty_dataframe_returns_errors(self):
+        df = pl.DataFrame({"x": pl.Series([], dtype=pl.Float64)})
+        result = self.engine.profileData(df)
+        self.assertIsInstance(result, errors)
+
+    def test_empty_dataframe_error_code(self):
+        df = pl.DataFrame({"x": pl.Series([], dtype=pl.Float64)})
+        result = self.engine.profileData(df)
+        self.assertEqual(result.error_code, "E030")
+
+    def test_invalid_input_type_returns_errors(self):
+        result = self.engine.profileData("not a dataframe")
+        self.assertIsInstance(result, errors)
+
+    def test_invalid_input_error_code(self):
+        result = self.engine.profileData(42)
+        self.assertEqual(result.error_code, "E030")
+
+    def test_mixed_columns_only_numeric_get_outlier_key(self):
+        df = pl.DataFrame({
+            "num": [1.0, 2.0, 3.0],
+            "cat": ["a", "b", "c"],
+        })
+        result = self.engine.profileData(df)
+        self.assertIn("outlier_count_num", result)
+        self.assertNotIn("outlier_count_cat", result)
+
+    def test_profile_after_multiple_calls_accumulates_z_scores(self):
+        df1 = pl.DataFrame({"a": [1.0, 2.0, 3.0]})
+        df2 = pl.DataFrame({"b": [4.0, 5.0, 6.0]})
+        self.engine.profileData(df1)
+        self.engine.profileData(df2)
+        self.assertIn("a", self.engine.z_scores)
+        self.assertIn("b", self.engine.z_scores)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,3 +1,3 @@
-from . import (InferenceEngine)
+from .inferance_engine import InferenceEngine
 
 __all__ = ["InferenceEngine"]

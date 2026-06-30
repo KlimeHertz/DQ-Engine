@@ -1,0 +1,265 @@
+import unittest
+import polars as pl
+from source.core.inference_engine.inferance_engine import InferenceEngine, inferedColumnType
+from source.helpers.errors import errors
+
+
+def _engine(data: pl.DataFrame = None) -> InferenceEngine:
+    if data is None:
+        data = pl.DataFrame({"x": [1, 2, 3]})
+    return InferenceEngine(data=data)
+
+
+class TestInferenceEngineInit(unittest.TestCase):
+    def test_stores_data(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        engine = InferenceEngine(data=df)
+        self.assertEqual(engine.data.shape, df.shape)
+
+    def test_default_threshold_is_0_9(self):
+        engine = _engine()
+        self.assertAlmostEqual(engine.threshold, 0.9)
+
+    def test_custom_threshold_stored(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        engine = InferenceEngine(data=df, threshold=0.75)
+        self.assertAlmostEqual(engine.threshold, 0.75)
+
+    def test_null_strings_include_empty_string(self):
+        engine = _engine()
+        self.assertIn("", engine.nullString)
+
+    def test_null_strings_include_null_keyword(self):
+        engine = _engine()
+        self.assertIn("null", engine.nullString)
+
+    def test_samples_created_on_init(self):
+        engine = _engine()
+        self.assertIsInstance(engine.samples, pl.DataFrame)
+
+    def test_large_data_is_sampled_to_1000(self):
+        df = pl.DataFrame({"a": list(range(5000))})
+        engine = InferenceEngine(data=df)
+        self.assertLessEqual(engine.samples.height, 1000)
+
+    def test_small_data_not_sampled(self):
+        df = pl.DataFrame({"a": list(range(50))})
+        engine = InferenceEngine(data=df)
+        self.assertEqual(engine.samples.height, 50)
+
+    def test_string_is_last_candidate(self):
+        engine = _engine()
+        self.assertEqual(engine.inferanceCandidates[-1], pl.String)
+
+    def test_int64_is_first_candidate(self):
+        engine = _engine()
+        self.assertEqual(engine.inferanceCandidates[0], pl.Int64)
+
+
+class TestInferColumn(unittest.TestCase):
+    def setUp(self):
+        self.engine = _engine()
+
+    def _infer(self, df: pl.DataFrame, col: str) -> inferedColumnType:
+        result = self.engine._InferenceEngine__inferColumn(df, col)
+        self.assertIsInstance(result, inferedColumnType)
+        return result
+
+    def test_returns_named_tuple_for_valid_column(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine._InferenceEngine__inferColumn(df, "a")
+        self.assertIsInstance(result, inferedColumnType)
+
+    def test_missing_column_returns_errors(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine._InferenceEngine__inferColumn(df, "missing")
+        self.assertIsInstance(result, errors)
+
+    def test_missing_column_error_code(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine._InferenceEngine__inferColumn(df, "missing")
+        self.assertEqual(result.error_code, "E031")
+
+    def test_integer_column_inferred_as_int64(self):
+        df = pl.DataFrame({"a": [1, 2, 3, 4, 5]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.type, pl.Int64)
+
+    def test_float_column_inferred_as_float64(self):
+        df = pl.DataFrame({"a": [1.1, 2.2, 3.3]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.type, pl.Float64)
+
+    def test_string_int_column_inferred_as_int64(self):
+        df = pl.DataFrame({"a": ["1", "2", "3", "4", "5"]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.type, pl.Int64)
+
+    def test_string_float_column_inferred_as_float64(self):
+        df = pl.DataFrame({"a": ["1.1", "2.2", "3.3"]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.type, pl.Float64)
+
+    def test_plain_string_column_inferred_as_string(self):
+        df = pl.DataFrame({"a": ["hello", "world", "foo", "bar"]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.type, pl.String)
+
+    def test_date_column_inferred_as_date(self):
+        df = pl.DataFrame({"a": ["2023-01-01", "2023-06-15", "2024-12-31"]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.type, pl.Date)
+
+    def test_high_confidence_for_pure_type(self):
+        df = pl.DataFrame({"a": [10, 20, 30, 40, 50]})
+        result = self._infer(df, "a")
+        self.assertAlmostEqual(result.confidence, 1.0)
+
+    def test_mixed_column_falls_back_to_string(self):
+        # Int64 scores 0.8 (< default threshold 0.9); String scores 1.0 and is returned
+        df = pl.DataFrame({"a": ["1", "2", "3", "4", "hello"]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.type, pl.String)
+
+    def test_total_count_is_row_count(self):
+        df = pl.DataFrame({"a": [1, 2, 3, 4, 5]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.total_count, 5)
+
+    def test_valid_count_excludes_nulls(self):
+        df = pl.DataFrame({"a": [1, 2, None, 4, 5]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.valid_count, 4)
+
+    def test_valid_count_excludes_null_strings(self):
+        df = pl.DataFrame({"a": ["1", "2", "null", "4", ""]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.valid_count, 3)
+
+    def test_comment_inferred_successfully_when_above_threshold(self):
+        df = pl.DataFrame({"a": [1, 2, 3, 4, 5]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.comment, "Inferred successfully")
+
+    def test_comment_highest_confidence_when_all_values_are_null_strings(self):
+        # valid_count=0 → all scores 0.0 → no type meets threshold → fallback path
+        df = pl.DataFrame({"a": ["null", "na", "n/a", ""]})
+        result = self.engine._InferenceEngine__inferColumn(df, "a")
+        self.assertIsInstance(result, inferedColumnType)
+        self.assertEqual(result.comment, "Inferred with highest confidence")
+
+    def test_empty_dataframe_returns_named_tuple_with_zero_confidence(self):
+        df = pl.DataFrame({"a": pl.Series([], dtype=pl.String)})
+        result = self.engine._InferenceEngine__inferColumn(df, "a")
+        self.assertIsInstance(result, inferedColumnType)
+        self.assertAlmostEqual(result.confidence, 0.0)
+
+    def test_empty_dataframe_comment_is_empty_column(self):
+        df = pl.DataFrame({"a": pl.Series([], dtype=pl.String)})
+        result = self.engine._InferenceEngine__inferColumn(df, "a")
+        self.assertEqual(result.comment, "Empty column")
+
+    def test_all_null_strings_returns_string_with_zero_confidence(self):
+        df = pl.DataFrame({"a": ["null", "na", "n/a", ""]})
+        result = self._infer(df, "a")
+        # valid_count = 0 → scores all 0.0 → falls back to best (String)
+        self.assertAlmostEqual(result.confidence, 0.0)
+
+    def test_boolean_string_column_inferred_as_boolean(self):
+        df = pl.DataFrame({"a": ["true", "false", "true", "false", "true"]})
+        result = self._infer(df, "a")
+        self.assertEqual(result.type, pl.Boolean)
+
+
+class TestInferSchema(unittest.TestCase):
+    def setUp(self):
+        self.engine = _engine()
+
+    def test_returns_dict_for_valid_dataframe(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine.inferSchema(df)
+        self.assertIsInstance(result, dict)
+
+    def test_schema_has_key_per_column(self):
+        df = pl.DataFrame({"a": [1, 2, 3], "b": ["x", "y", "z"]})
+        result = self.engine.inferSchema(df)
+        self.assertIn("a", result)
+        self.assertIn("b", result)
+
+    def test_schema_entry_has_type_key(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine.inferSchema(df)
+        self.assertIn("type", result["a"])
+
+    def test_schema_entry_has_confidence_key(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine.inferSchema(df)
+        self.assertIn("confidence", result["a"])
+
+    def test_schema_entry_has_comment_key(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine.inferSchema(df)
+        self.assertIn("comment", result["a"])
+
+    def test_schema_entry_has_total_count_key(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine.inferSchema(df)
+        self.assertIn("total_count", result["a"])
+
+    def test_schema_entry_has_valid_count_key(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine.inferSchema(df)
+        self.assertIn("valid_count", result["a"])
+
+    def test_integer_column_type_in_schema(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine.inferSchema(df)
+        self.assertIn("Int64", result["a"]["type"])
+
+    def test_string_column_type_in_schema(self):
+        df = pl.DataFrame({"a": ["hello", "world", "foo"]})
+        result = self.engine.inferSchema(df)
+        self.assertIn("String", result["a"]["type"])
+
+    def test_empty_dataframe_returns_errors(self):
+        df = pl.DataFrame({"a": pl.Series([], dtype=pl.Int64)})
+        result = self.engine.inferSchema(df)
+        self.assertIsInstance(result, errors)
+
+    def test_empty_dataframe_error_code(self):
+        df = pl.DataFrame({"a": pl.Series([], dtype=pl.Int64)})
+        result = self.engine.inferSchema(df)
+        self.assertEqual(result.error_code, "E030")
+
+    def test_invalid_input_returns_errors(self):
+        result = self.engine.inferSchema("not a dataframe")
+        self.assertIsInstance(result, errors)
+
+    def test_invalid_input_error_code(self):
+        result = self.engine.inferSchema(42)
+        self.assertIsInstance(result, errors)
+
+    def test_total_count_matches_row_count(self):
+        df = pl.DataFrame({"a": [1, 2, 3, 4, 5]})
+        result = self.engine.inferSchema(df)
+        self.assertEqual(result["a"]["total_count"], 5)
+
+    def test_confidence_is_float(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        result = self.engine.inferSchema(df)
+        self.assertIsInstance(result["a"]["confidence"], float)
+
+    def test_multiple_column_types_inferred_independently(self):
+        df = pl.DataFrame({
+            "ints": [1, 2, 3],
+            "floats": [1.1, 2.2, 3.3],
+            "strs": ["hello", "world", "foo"],
+        })
+        result = self.engine.inferSchema(df)
+        self.assertIn("Int64", result["ints"]["type"])
+        self.assertIn("Float64", result["floats"]["type"])
+        self.assertIn("String", result["strs"]["type"])
+
+
+if __name__ == "__main__":
+    unittest.main()

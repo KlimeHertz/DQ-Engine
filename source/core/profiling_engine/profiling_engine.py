@@ -9,7 +9,7 @@ class profilingEngine:
     Class to represent the profiling engine.
     """
     def __init__(self):
-        pass
+        self.z_scores = {}
     
     def profileData(self, data: pl.DataFrame) -> Union[dict, errors]:
         """
@@ -18,23 +18,67 @@ class profilingEngine:
         @return : A dictionary containing profiling results.
         """
         try:
-            profile = data.describe()
-            return profile.to_dict()
+            if data.height == 0:
+                return errors("E030", "Cannot profile an empty DataFrame.")
+
+            result = data.describe().to_dict(as_series=False)
+
+            null_counts = data.null_count()
+            result["null_percentage"] = [
+                null_counts[col][0] / data.height * 100
+                for col in data.columns
+            ]
+
+            result["distinct_count"] = [data[col].n_unique() for col in data.columns]
+
+            result["unique_count"] = int(data.is_unique().sum())
+
+            for col in data.columns:
+                if data[col].dtype in [pl.Int64, pl.Float64]:
+                    self.z_scores[col] = self.z_score(data, col)
+                    result["outlier_count_" + col] = int(
+                        (self.z_scores[col].abs() > 3).sum()
+                    )
+
+            return result
         except Exception as e:
             return errors("E030", f"Failed to profile data: {e}")
         
-    def getColumnStats(self, data: pl.DataFrame, columnName: str) -> Union[dict, errors]:
+    def z_score(self, data: pl.DataFrame, columnName: str) -> Union[pl.Series, errors]:
         """
-        Gets the statistics of a specific column in the provided data.
+        Calculates the z-score for a specific column in the provided data.
         @param data : The data containing the column.
-        @param columnName : The name of the column to get statistics for.
-        @return : A dictionary containing the statistics of the specified column.
+        @param columnName : The name of the column to calculate the z-score for.
+        @return : A Series containing the z-scores of the specified column.
         """
         try:
             if columnName not in data.columns:
                 return errors("E030", f"Column '{columnName}' does not exist in the data.")
             
+            mean = data[columnName].mean()
+            std_dev = data[columnName].std()
+            z_scores = (data[columnName] - mean) / std_dev
             
-            return columnStats.to_dict()
+            return z_scores
         except Exception as e:
-            return errors("E030", f"Failed to get column stats: {e}")
+            return errors("E030", f"Failed to calculate z-score: {e}")
+        
+    def outliersCount(self, data: pl.DataFrame, columnName: str, threshold: float = 3.0) -> Union[int, errors]:
+        """
+        Counts the number of outliers in a specific column based on z-score.
+        @param data : The data containing the column.
+        @param columnName : The name of the column to count outliers for.
+        @param threshold : The z-score threshold to consider a value as an outlier (default is 3.0).
+        @return : The count of outliers in the specified column.
+        """
+        try:
+            if columnName not in data.columns:
+                return errors("E030", f"Column '{columnName}' does not exist in the data.")
+            
+            if columnName not in self.z_scores:
+                return errors("E030", f"No z-scores available for '{columnName}'. Call profileData first.")
+
+            outliers_count = int((self.z_scores[columnName].abs() > threshold).sum())
+            return outliers_count
+        except Exception as e:
+            return errors("E030", f"Failed to count outliers: {e}")
