@@ -53,3 +53,4 @@ def setupDbTables():
     
     db.execute_query("CREATE TABLE IF NOT EXISTS processed_files (id TEXT PRIMARY KEY,run_id TEXT, client_name TEXT, file_path TEXT, sheet_name TEXT, extension TEXT, file_name TEXT, processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, status TEXT, error_code TEXT, error_msg TEXT, rowCount INTEGER, columnCount INTEGER, execution_time_s REAL)")
     db.execute_query("CREATE TABLE IF NOT EXISTS processed_files_metadata (id TEXT PRIMARY KEY, run_id TEXT, client_name TEXT, file_path TEXT, sheet_name TEXT, extension TEXT, file_name TEXT, sheets TEXT, header TEXT, rowCount INTEGER, columnCount INTEGER")
+    db.execute_query("CREATE TABLE IF NOT EXISTS errors (id TEXT PRIMARY KEY, run_id TEXT, client_name TEXT, error_code TEXT, error_msg TEXT, occurred_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
