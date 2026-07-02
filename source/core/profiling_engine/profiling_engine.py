@@ -24,21 +24,29 @@ class profilingEngine:
             result = data.describe().to_dict(as_series=False)
 
             null_counts = data.null_count()
-            result["null_percentage"] = [
-                null_counts[col][0] / data.height * 100
-                for col in data.columns
-            ]
+            result["statistic"].append("null_percentage")
+            for col in data.columns:
+                result[col].append(null_counts[col][0] / data.height * 100)
 
-            result["distinct_count"] = [data[col].n_unique() for col in data.columns]
+            result["statistic"].append("distinct_count")
+            for col in data.columns:
+                result[col].append(float(data[col].n_unique()))
 
-            result["unique_count"] = int(data.is_unique().sum())
+            unique_count = float(data.is_unique().sum())
+            result["statistic"].append("unique_count")
+            for col in data.columns:
+                result[col].append(unique_count)
 
             for col in data.columns:
                 if data[col].dtype in [pl.Int64, pl.Float64]:
                     self.z_scores[col] = self.z_score(data, col)
-                    result["outlier_count_" + col] = int(
-                        (self.z_scores[col].abs() > 3).sum()
-                    )
+
+            result["statistic"].append("outlier_count")
+            for col in data.columns:
+                if col in self.z_scores:
+                    result[col].append(float((self.z_scores[col].abs() > 3).sum()))
+                else:
+                    result[col].append(None)
 
             return result
         except Exception as e:

@@ -1,0 +1,351 @@
+import unittest
+import datetime
+import polars as pl
+from dataclasses import FrozenInstanceError
+from source.core.validation_engine.backends.polars_validator import polars_validator, RuleResult
+
+
+def eval_rule(data: pl.DataFrame, result: RuleResult) -> dict:
+    return data.select(result.resultExpr).row(0, named=True)["rule_result"]
+
+
+class TestInit(unittest.TestCase):
+    def test_stores_data(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        validator = polars_validator(df)
+        self.assertIs(validator.data, df)
+
+    def test_columns_list(self):
+        df = pl.DataFrame({"a": [1], "b": [2]})
+        validator = polars_validator(df)
+        self.assertEqual(validator.columns, ["a", "b"])
+
+    def test_data_schema_matches_dataframe_schema(self):
+        df = pl.DataFrame({"a": [1], "b": ["x"]})
+        validator = polars_validator(df)
+        self.assertEqual(validator.dataSchema["a"], df.schema["a"])
+        self.assertEqual(validator.dataSchema["b"], df.schema["b"])
+
+
+class TestRuleResult(unittest.TestCase):
+    def test_is_frozen(self):
+        rr = RuleResult(rule_name="x", resultExpr=pl.lit(True))
+        with self.assertRaises(FrozenInstanceError):
+            rr.rule_name = "y"
+
+
+class TestApplyRateRule(unittest.TestCase):
+    def setUp(self):
+        self.df = pl.DataFrame({"x": [1, 2, None, 4]})
+        self.validator = polars_validator(self.df)
+
+    def test_returns_rule_result(self):
+        result = self.validator.applyRateRule("test_rule", pl.col("x").is_not_null(), 0.5)
+        self.assertIsInstance(result, RuleResult)
+
+    def test_rule_name_preserved(self):
+        result = self.validator.applyRateRule("test_rule", pl.col("x").is_not_null(), 0.5)
+        self.assertEqual(result.rule_name, "test_rule")
+
+    def test_valid_and_invalid_counts(self):
+        result = self.validator.applyRateRule("test_rule", pl.col("x").is_not_null(), 0.5)
+        evaluated = eval_rule(self.df, result)
+        self.assertEqual(evaluated["valid_count"], 3)
+        self.assertEqual(evaluated["invalid_count"], 1)
+
+    def test_valid_rate(self):
+        result = self.validator.applyRateRule("test_rule", pl.col("x").is_not_null(), 0.5)
+        evaluated = eval_rule(self.df, result)
+        self.assertAlmostEqual(evaluated["valid_rate"], 0.75)
+
+    def test_is_valid_true_when_rate_meets_threshold(self):
+        result = self.validator.applyRateRule("test_rule", pl.col("x").is_not_null(), 0.5)
+        evaluated = eval_rule(self.df, result)
+        self.assertTrue(evaluated["is_valid"])
+
+    def test_is_valid_false_when_rate_below_threshold(self):
+        result = self.validator.applyRateRule("test_rule", pl.col("x").is_not_null(), 0.9)
+        evaluated = eval_rule(self.df, result)
+        self.assertFalse(evaluated["is_valid"])
+
+    def test_null_expr_result_treated_as_invalid(self):
+        df = pl.DataFrame({"x": [1, None]})
+        validator = polars_validator(df)
+        result = validator.applyRateRule("nullable_expr", pl.col("x") > 0, 0.5)
+        evaluated = eval_rule(df, result)
+        self.assertEqual(evaluated["invalid_count"], 1)
+
+
+class TestNotNull(unittest.TestCase):
+    def test_counts_nulls_as_invalid(self):
+        df = pl.DataFrame({"a": [1, None, 3]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.notNull("a", 0.5))
+        self.assertEqual(evaluated["valid_count"], 2)
+        self.assertEqual(evaluated["invalid_count"], 1)
+
+
+class TestRegex(unittest.TestCase):
+    def test_counts_matches(self):
+        df = pl.DataFrame({"a": ["abc123", "xyz", "a1b2"]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.regex("a", r"\d", 0.5))
+        self.assertEqual(evaluated["valid_count"], 2)
+
+
+class TestAllowedValues(unittest.TestCase):
+    def test_counts_allowed(self):
+        df = pl.DataFrame({"a": ["x", "y", "z"]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.allowedValues("a", ["x", "y"], 0.5))
+        self.assertEqual(evaluated["valid_count"], 2)
+
+
+class TestRange(unittest.TestCase):
+    def test_counts_in_range_inclusive(self):
+        df = pl.DataFrame({"a": [1, 5, 10, 15]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.range("a", 1, 10, 0.5))
+        self.assertEqual(evaluated["valid_count"], 3)
+
+
+class TestMinLength(unittest.TestCase):
+    def test_counts_min_length(self):
+        df = pl.DataFrame({"a": ["ab", "abcd", "a"]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.minLength("a", 2, 0.5))
+        self.assertEqual(evaluated["valid_count"], 2)
+
+
+class TestMaxLength(unittest.TestCase):
+    def test_counts_max_length(self):
+        df = pl.DataFrame({"a": ["ab", "abcd", "a"]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.maxLength("a", 2, 0.5))
+        self.assertEqual(evaluated["valid_count"], 2)
+
+
+class TestParseableDate(unittest.TestCase):
+    def test_counts_parseable(self):
+        df = pl.DataFrame({"a": ["2024-01-01", "not-a-date", "2024-02-02"]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.parseableDate("a", "%Y-%m-%d", 0.5))
+        self.assertEqual(evaluated["valid_count"], 2)
+
+
+class TestTypeCastable(unittest.TestCase):
+    def test_counts_castable(self):
+        df = pl.DataFrame({"a": ["1", "2", "abc"]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.typeCastable("a", pl.Int64, 0.5))
+        self.assertEqual(evaluated["valid_count"], 2)
+
+
+class TestUnique(unittest.TestCase):
+    def test_counts_unique(self):
+        df = pl.DataFrame({"a": [1, 1, 2, 3]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.unique("a", 0.5))
+        self.assertEqual(evaluated["valid_count"], 2)
+
+
+class TestUniqueCombination(unittest.TestCase):
+    def test_all_combinations_unique(self):
+        df = pl.DataFrame({"a": [1, 1, 2], "b": [1, 2, 2]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.uniqueCombination(["a", "b"], 0.5))
+        self.assertEqual(evaluated["valid_count"], 3)
+
+    def test_duplicate_combinations_excluded(self):
+        df = pl.DataFrame({"a": [1, 1, 2], "b": [1, 1, 2]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.uniqueCombination(["a", "b"], 0.5))
+        self.assertEqual(evaluated["valid_count"], 1)
+
+
+class TestDuplicateRateBelow(unittest.TestCase):
+    def test_passes_when_duplicate_rate_at_threshold(self):
+        # is_unique(): [True, True, False, False] -> valid_rate=0.5; passes since threshold=0.5
+        df = pl.DataFrame({"a": [1, 2, 3, 3]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.duplicateRateBelow("a", 0.5))
+        self.assertTrue(evaluated["is_valid"])
+
+    def test_fails_when_duplicate_rate_exceeds_threshold(self):
+        # is_unique(): [False, False, False, True] -> duplicate_rate=0.75 > threshold=0.5
+        df = pl.DataFrame({"a": [1, 1, 1, 4]})
+        validator = polars_validator(df)
+        evaluated = eval_rule(df, validator.duplicateRateBelow("a", 0.5))
+        self.assertFalse(evaluated["is_valid"])
+
+
+class TestSchemaRequiredCols(unittest.TestCase):
+    def test_all_present_returns_true(self):
+        df = pl.DataFrame({"a": [1], "b": [2]})
+        validator = polars_validator(df)
+        self.assertTrue(validator.schemaRequiredCols(["a", "b"]))
+
+    def test_missing_column_returns_false(self):
+        df = pl.DataFrame({"a": [1]})
+        validator = polars_validator(df)
+        self.assertFalse(validator.schemaRequiredCols(["a", "b"]))
+
+
+class TestTypeCheck(unittest.TestCase):
+    def test_matching_type_returns_true(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        validator = polars_validator(df)
+        self.assertTrue(validator.typeCheck("a", pl.Int64))
+
+    def test_mismatched_type_returns_false(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        validator = polars_validator(df)
+        self.assertFalse(validator.typeCheck("a", pl.String))
+
+
+class TestColumnNotInSchema(unittest.TestCase):
+    def test_missing_column_returns_true(self):
+        df = pl.DataFrame({"a": [1]})
+        validator = polars_validator(df)
+        self.assertTrue(validator.columnNotInSchema("z"))
+
+    def test_present_column_returns_false(self):
+        df = pl.DataFrame({"a": [1]})
+        validator = polars_validator(df)
+        self.assertFalse(validator.columnNotInSchema("a"))
+
+
+class TestColumnOrderCheck(unittest.TestCase):
+    def test_correct_position_returns_true(self):
+        df = pl.DataFrame({"a": [1], "b": [2], "c": [3]})
+        validator = polars_validator(df)
+        self.assertTrue(validator.columnOrderCheck("b", 1))
+
+    def test_incorrect_position_returns_false(self):
+        df = pl.DataFrame({"a": [1], "b": [2], "c": [3]})
+        validator = polars_validator(df)
+        self.assertFalse(validator.columnOrderCheck("b", 0))
+
+    def test_missing_column_raises_value_error(self):
+        df = pl.DataFrame({"a": [1]})
+        validator = polars_validator(df)
+        with self.assertRaises(ValueError):
+            validator.columnOrderCheck("z", 0)
+
+
+class TestUnimplementedStubs(unittest.TestCase):
+    def setUp(self):
+        self.df = pl.DataFrame({"a": [1], "b": [2]})
+        self.validator = polars_validator(self.df)
+
+    def test_cross_column_consistency_returns_none(self):
+        result = self.validator.crossColumnConsistency(["a", "b"], 0.5, pl.col("a") == pl.col("b"))
+        self.assertIsNone(result)
+
+    def test_cross_table_consistency_returns_none(self):
+        result = self.validator.crossTableConsistency("other_table", "a", 0.5, pl.col("a"))
+        self.assertIsNone(result)
+
+    def test_data_latency_returns_none(self):
+        self.assertIsNone(self.validator.dataLatency("a", 5))
+
+
+class TestDataFreshness(unittest.TestCase):
+    def test_fresh_timestamp_within_threshold(self):
+        recent = datetime.datetime.now() - datetime.timedelta(hours=1)
+        df = pl.DataFrame({"ts": [recent]})
+        validator = polars_validator(df)
+        self.assertTrue(validator.dataFreshness("ts", 1))
+
+    def test_stale_timestamp_exceeds_threshold(self):
+        old = datetime.datetime.now() - datetime.timedelta(days=10)
+        df = pl.DataFrame({"ts": [old]})
+        validator = polars_validator(df)
+        self.assertFalse(validator.dataFreshness("ts", 1))
+
+    def test_all_null_column_returns_false(self):
+        df = pl.DataFrame({"ts": pl.Series([None], dtype=pl.Datetime)})
+        validator = polars_validator(df)
+        self.assertFalse(validator.dataFreshness("ts", 1))
+
+
+class TestCustomRule(unittest.TestCase):
+    def test_calls_function_with_data_and_params(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        validator = polars_validator(df)
+
+        def rule_fn(data, multiplier):
+            return data["a"].sum() * multiplier
+
+        result = validator.customRule(rule_fn, {"multiplier": 2})
+        self.assertEqual(result, 12)
+
+
+class TestValidate(unittest.TestCase):
+    def setUp(self):
+        self.df = pl.DataFrame({"a": [1, 2, None, 4]})
+        self.validator = polars_validator(self.df)
+
+    def test_unknown_rule_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            self.validator.validate([{"rule_name": "not_a_real_rule"}])
+
+    def test_single_rate_rule_in_expression_results(self):
+        rules = [{"rule_name": "not_null", "column_id": "a", "threshold": 0.5}]
+        result = self.validator.validate(rules)
+        self.assertEqual(len(result["expression_results"]), 1)
+        self.assertEqual(result["expression_results"][0]["rule_name"], "not_null")
+
+    def test_scalar_rule_in_scalar_results(self):
+        rules = [{"rule_name": "column_not_in_schema", "column_id": "z"}]
+        result = self.validator.validate(rules)
+        self.assertEqual(len(result["scalar_results"]), 1)
+        self.assertEqual(result["scalar_results"][0]["rule_name"], "column_not_in_schema")
+        self.assertTrue(result["scalar_results"][0]["result"])
+
+    def test_multiple_rate_rules_do_not_collide(self):
+        # Regression test: applyRateRule previously aliased every expression
+        # to the literal string "rule_result". Selecting more than one such
+        # expression in a single validate() call raised a Polars duplicate
+        # column error. validate() now aliases each expression uniquely
+        # before evaluating them together.
+        rules = [
+            {"rule_name": "not_null", "column_id": "a", "threshold": 0.5},
+            {"rule_name": "unique", "column_id": "a", "threshold": 0.5},
+        ]
+        result = self.validator.validate(rules)
+        self.assertEqual(len(result["expression_results"]), 2)
+        rule_names = [r["rule_name"] for r in result["expression_results"]]
+        self.assertEqual(rule_names, ["not_null", "unique"])
+
+    def test_mixed_rate_and_scalar_rules(self):
+        rules = [
+            {"rule_name": "not_null", "column_id": "a", "threshold": 0.5},
+            {"rule_name": "column_not_in_schema", "column_id": "z"},
+        ]
+        result = self.validator.validate(rules)
+        self.assertEqual(len(result["expression_results"]), 1)
+        self.assertEqual(len(result["scalar_results"]), 1)
+
+    def test_no_rules_returns_empty_results(self):
+        result = self.validator.validate([])
+        self.assertEqual(result["expression_results"], [])
+        self.assertEqual(result["scalar_results"], [])
+
+    def test_repeated_rule_type_on_different_columns_both_present(self):
+        # Regression test: results must not be keyed/collapsed by rule_name,
+        # since the same rule type can be applied to multiple columns.
+        df = pl.DataFrame({"a": [1, None], "b": [1, 2]})
+        validator = polars_validator(df)
+        rules = [
+            {"rule_name": "not_null", "column_id": "a", "threshold": 0.5},
+            {"rule_name": "not_null", "column_id": "b", "threshold": 0.5},
+        ]
+        result = validator.validate(rules)
+        self.assertEqual(len(result["expression_results"]), 2)
+        valid_counts = [r["valid_count"] for r in result["expression_results"]]
+        self.assertEqual(valid_counts, [1, 2])
+
+
+if __name__ == "__main__":
+    unittest.main()
