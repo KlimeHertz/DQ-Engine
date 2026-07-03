@@ -40,7 +40,7 @@ class TestLoadRulesConfig(unittest.TestCase):
 
         manager.loadRulesConfig()
 
-        self.assertEqual(manager._config, rules)
+        self.assertEqual(manager._config, {"rules": rules})
 
     def test_missing_rules_section_returns_empty_list(self):
         rules_file = make_rules_file(self.tmpdir, {"other_key": "value"})
