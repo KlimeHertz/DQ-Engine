@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
-from typing import Optional, Union
+from typing import Optional
 
-from source.helpers.errors import errors, ErrorSeverity
+from source.helpers.errors import DQEngineError, RecommendationError
 from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.scoring_engine.types import dataQualityScore
 from source.core.inference_engine.types import schemaFormats
@@ -10,8 +10,6 @@ from source.core.recommendation_engine.types import (
     recommendationReport,
     recommendationSeverity,
 )
-
-errors.register("E035", "Failed to generate recommendations", ErrorSeverity.ERROR)
 
 
 class recommendationEngine:
@@ -66,18 +64,16 @@ class recommendationEngine:
         self.outlier_rate_threshold = outlier_rate_threshold
         self.confidence_threshold = confidence_threshold
 
-    def recommendFromValidation(self, validation_results: dict) -> Union[list, errors]:
+    def recommendFromValidation(self, validation_results: dict) -> list:
         """
         Generates recommendations from the results of the validation engine.
         Validation results do not carry column information, so these
         recommendations are global.
         @param validation_results : The dictionary returned by a validator's validate().
         @return : A list of global recommendations for the failed rules.
+        @raise RecommendationError : If the recommendations cannot be generated.
         """
         try:
-            if isinstance(validation_results, errors):
-                return validation_results
-
             recommendations = []
 
             for result in validation_results.get("expression_results", []):
@@ -102,18 +98,16 @@ class recommendationEngine:
 
             return recommendations
         except Exception as e:
-            return errors("E035", f"Failed to generate validation recommendations: {e}")
+            raise RecommendationError(f"Failed to generate validation recommendations: {e}") from e
 
-    def recommendFromProfile(self, profile: dict) -> Union[dict, errors]:
+    def recommendFromProfile(self, profile: dict) -> dict:
         """
         Generates per-column recommendations from the results of the profiling engine.
         @param profile : The dictionary returned by profilingEngine.profileData().
         @return : A dictionary mapping each column to its list of recommendations.
+        @raise RecommendationError : If the recommendations cannot be generated.
         """
         try:
-            if isinstance(profile, errors):
-                return profile
-
             statistics = profile["statistic"]
             columns = [col for col in profile if col not in ("statistic", "column_statistics")]
             null_idx = statistics.index("null_percentage")
@@ -173,19 +167,17 @@ class recommendationEngine:
 
             return column_recommendations
         except Exception as e:
-            return errors("E035", f"Failed to generate profiling recommendations: {e}")
+            raise RecommendationError(f"Failed to generate profiling recommendations: {e}") from e
 
-    def recommendFromInference(self, inferred_schema: dict) -> Union[dict, errors]:
+    def recommendFromInference(self, inferred_schema: dict) -> dict:
         """
         Generates per-column recommendations from the results of the inference engine.
         @param inferred_schema : The dictionary returned by InferenceEngine.inferSchema(),
                                  optionally enriched by inferSemanticTypes().
         @return : A dictionary mapping each column to its list of recommendations.
+        @raise RecommendationError : If the recommendations cannot be generated.
         """
         try:
-            if isinstance(inferred_schema, errors):
-                return inferred_schema
-
             column_recommendations = {}
             for col, info in inferred_schema.items():
                 recommendations = []
@@ -237,20 +229,18 @@ class recommendationEngine:
 
             return column_recommendations
         except Exception as e:
-            return errors("E035", f"Failed to generate inference recommendations: {e}")
+            raise RecommendationError(f"Failed to generate inference recommendations: {e}") from e
 
-    def recommendFromScore(self, score: dataQualityScore) -> Union[dict, errors]:
+    def recommendFromScore(self, score: dataQualityScore) -> dict:
         """
         Generates recommendations from the compiled data quality score: weak
         columns become column recommendations while the overall grade and weak
         dimensions become global recommendations.
         @param score : The dataQualityScore returned by scoringEngine.compileScore().
         @return : A dictionary with "column_recommendations" and "global_recommendations".
+        @raise RecommendationError : If the recommendations cannot be generated.
         """
         try:
-            if isinstance(score, errors):
-                return score
-
             column_recommendations = {}
             global_recommendations = []
 
@@ -286,13 +276,13 @@ class recommendationEngine:
                 "global_recommendations": global_recommendations,
             }
         except Exception as e:
-            return errors("E035", f"Failed to generate scoring recommendations: {e}")
+            raise RecommendationError(f"Failed to generate scoring recommendations: {e}") from e
 
     def compileRecommendations(self,
                                score: Optional[dataQualityScore] = None,
                                validation_results: Optional[dict] = None,
                                profile: Optional[dict] = None,
-                               inferred_schema: Optional[dict] = None) -> Union[recommendationReport, errors]:
+                               inferred_schema: Optional[dict] = None) -> recommendationReport:
         """
         Compiles the recommendations from every provided engine result into a
         single report, split by column with a global section at the end.
@@ -301,18 +291,17 @@ class recommendationEngine:
         @param profile : The results of the profiling engine (optional).
         @param inferred_schema : The results of the inference engine (optional).
         @return : A recommendationReport compiling every suggested fix.
+        @raise RecommendationError : If no engine result is provided or the compilation fails.
         """
         try:
             if score is None and validation_results is None and profile is None and inferred_schema is None:
-                return errors("E035", "At least one engine result is required to compile recommendations.")
+                raise RecommendationError("At least one engine result is required to compile recommendations.")
 
             column_recommendations = {}
             global_recommendations = []
 
             if validation_results is not None:
                 recommendations = self.recommendFromValidation(validation_results)
-                if isinstance(recommendations, errors):
-                    return recommendations
                 global_recommendations.extend(recommendations)
             elif score is not None:
                 # the score's rule scores carry the same failure information
@@ -328,20 +317,14 @@ class recommendationEngine:
 
             if profile is not None:
                 recommendations = self.recommendFromProfile(profile)
-                if isinstance(recommendations, errors):
-                    return recommendations
                 self.__mergeColumnRecommendations(column_recommendations, recommendations)
 
             if inferred_schema is not None:
                 recommendations = self.recommendFromInference(inferred_schema)
-                if isinstance(recommendations, errors):
-                    return recommendations
                 self.__mergeColumnRecommendations(column_recommendations, recommendations)
 
             if score is not None:
                 recommendations = self.recommendFromScore(score)
-                if isinstance(recommendations, errors):
-                    return recommendations
                 self.__mergeColumnRecommendations(column_recommendations, recommendations["column_recommendations"])
                 global_recommendations.extend(recommendations["global_recommendations"])
 
@@ -356,8 +339,10 @@ class recommendationEngine:
                 global_recommendations=global_recommendations,
                 generated_at=datetime.now(timezone.utc).isoformat(),
             )
+        except DQEngineError:
+            raise
         except Exception as e:
-            return errors("E035", f"Failed to compile recommendations: {e}")
+            raise RecommendationError(f"Failed to compile recommendations: {e}") from e
 
     def __ruleRecommendation(self, rule_name: str, severity: recommendationSeverity, detail: str) -> recommendation:
         """

@@ -3,7 +3,14 @@ import shutil
 import tempfile
 import unittest
 
-from source.helpers.errors import errors
+from source.helpers.errors import (
+    DirectoryCreateError,
+    DirectoryDeleteError,
+    DirectoryListError,
+    FileCreateError,
+    FileDeleteError,
+    FileMoveError,
+)
 from source.helpers.filemanager import fileManager
 
 
@@ -34,13 +41,14 @@ class TestMoveFile(unittest.TestCase):
         with open(self.dst) as f:
             self.assertEqual(f.read(), "content")
 
-    def test_nonexistent_source_returns_error(self):
-        result = fileManager.moveFile("/nonexistent/file.txt", self.dst)
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_source_raises(self):
+        with self.assertRaises(FileMoveError):
+            fileManager.moveFile("/nonexistent/file.txt", self.dst)
 
     def test_error_code_is_E007(self):
-        result = fileManager.moveFile("/nonexistent/file.txt", self.dst)
-        self.assertEqual(result.error_code, "E007")
+        with self.assertRaises(FileMoveError) as cm:
+            fileManager.moveFile("/nonexistent/file.txt", self.dst)
+        self.assertEqual(cm.exception.error_code, "E007")
 
 
 class TestDeleteFile(unittest.TestCase):
@@ -61,13 +69,14 @@ class TestDeleteFile(unittest.TestCase):
         self.fm.deleteFile(self.path)
         self.assertFalse(os.path.exists(self.path))
 
-    def test_nonexistent_file_returns_error(self):
-        result = self.fm.deleteFile("/nonexistent/file.txt")
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_file_raises(self):
+        with self.assertRaises(FileDeleteError):
+            self.fm.deleteFile("/nonexistent/file.txt")
 
     def test_error_code_is_E008(self):
-        result = self.fm.deleteFile("/nonexistent/file.txt")
-        self.assertEqual(result.error_code, "E008")
+        with self.assertRaises(FileDeleteError) as cm:
+            self.fm.deleteFile("/nonexistent/file.txt")
+        self.assertEqual(cm.exception.error_code, "E008")
 
 
 class TestCreateFile(unittest.TestCase):
@@ -90,13 +99,14 @@ class TestCreateFile(unittest.TestCase):
         self.fm.createFile(self.path)
         self.assertEqual(os.path.getsize(self.path), 0)
 
-    def test_invalid_path_returns_error(self):
-        result = self.fm.createFile("/nonexistent_dir/file.txt")
-        self.assertIsInstance(result, errors)
+    def test_invalid_path_raises(self):
+        with self.assertRaises(FileCreateError):
+            self.fm.createFile("/nonexistent_dir/file.txt")
 
     def test_error_code_is_E009(self):
-        result = self.fm.createFile("/nonexistent_dir/file.txt")
-        self.assertEqual(result.error_code, "E009")
+        with self.assertRaises(FileCreateError) as cm:
+            self.fm.createFile("/nonexistent_dir/file.txt")
+        self.assertEqual(cm.exception.error_code, "E009")
 
 
 class TestCreateDirectory(unittest.TestCase):
@@ -127,8 +137,9 @@ class TestCreateDirectory(unittest.TestCase):
     def test_error_code_is_E010(self):
         from unittest.mock import patch
         with patch("os.makedirs", side_effect=OSError("Permission denied")):
-            result = self.fm.createDirectory("/some/path")
-        self.assertEqual(result.error_code, "E010")
+            with self.assertRaises(DirectoryCreateError) as cm:
+                self.fm.createDirectory("/some/path")
+        self.assertEqual(cm.exception.error_code, "E010")
 
 
 class TestDeleteDirectory(unittest.TestCase):
@@ -148,18 +159,19 @@ class TestDeleteDirectory(unittest.TestCase):
         self.fm.deleteDirectory(self.target)
         self.assertFalse(os.path.exists(self.target))
 
-    def test_nonexistent_directory_returns_error(self):
-        result = self.fm.deleteDirectory("/nonexistent/dir")
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_directory_raises(self):
+        with self.assertRaises(DirectoryDeleteError):
+            self.fm.deleteDirectory("/nonexistent/dir")
 
-    def test_nonempty_directory_returns_error(self):
+    def test_nonempty_directory_raises(self):
         open(os.path.join(self.target, "file.txt"), "w").close()
-        result = self.fm.deleteDirectory(self.target)
-        self.assertIsInstance(result, errors)
+        with self.assertRaises(DirectoryDeleteError):
+            self.fm.deleteDirectory(self.target)
 
     def test_error_code_is_E011(self):
-        result = self.fm.deleteDirectory("/nonexistent/dir")
-        self.assertEqual(result.error_code, "E011")
+        with self.assertRaises(DirectoryDeleteError) as cm:
+            self.fm.deleteDirectory("/nonexistent/dir")
+        self.assertEqual(cm.exception.error_code, "E011")
 
 
 class TestListFiles(unittest.TestCase):
@@ -189,13 +201,14 @@ class TestListFiles(unittest.TestCase):
         os.makedirs(empty)
         self.assertEqual(self.fm.listFiles(empty), [])
 
-    def test_nonexistent_directory_returns_error(self):
-        result = self.fm.listFiles("/nonexistent/dir")
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_directory_raises(self):
+        with self.assertRaises(DirectoryListError):
+            self.fm.listFiles("/nonexistent/dir")
 
     def test_error_code_is_E012(self):
-        result = self.fm.listFiles("/nonexistent/dir")
-        self.assertEqual(result.error_code, "E012")
+        with self.assertRaises(DirectoryListError) as cm:
+            self.fm.listFiles("/nonexistent/dir")
+        self.assertEqual(cm.exception.error_code, "E012")
 
 
 if __name__ == "__main__":

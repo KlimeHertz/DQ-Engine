@@ -1,7 +1,7 @@
 import unittest
 import polars as pl
 from source.core.profiling_engine.profiling_engine import profilingEngine
-from source.helpers.errors import errors
+from source.helpers.errors import ProfilingError
 
 
 def stat_value(result: dict, column: str, statistic: str):
@@ -53,15 +53,16 @@ class TestZScore(unittest.TestCase):
         self.assertAlmostEqual(result[1], 0.0, places=10)
         self.assertAlmostEqual(result[2], 1.0, places=10)
 
-    def test_nonexistent_column_returns_errors(self):
+    def test_nonexistent_column_raises(self):
         df = pl.DataFrame({"values": [1.0, 2.0]})
-        result = self.engine.z_score(df, "missing")
-        self.assertIsInstance(result, errors)
+        with self.assertRaises(ProfilingError):
+            self.engine.z_score(df, "missing")
 
     def test_nonexistent_column_error_code(self):
         df = pl.DataFrame({"values": [1.0, 2.0]})
-        result = self.engine.z_score(df, "missing")
-        self.assertEqual(result.error_code, "E030")
+        with self.assertRaises(ProfilingError) as cm:
+            self.engine.z_score(df, "missing")
+        self.assertEqual(cm.exception.error_code, "E030")
 
     def test_constant_column_returns_nan_z_scores(self):
         # std=0 → (x - mean) / 0 = 0/0 = NaN
@@ -126,25 +127,27 @@ class TestOutliersCount(unittest.TestCase):
         result_explicit = self.engine.outliersCount(self.df, "values", threshold=3.0)
         self.assertEqual(result_default, result_explicit)
 
-    def test_nonexistent_column_returns_errors(self):
-        result = self.engine.outliersCount(self.df, "nonexistent")
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_column_raises(self):
+        with self.assertRaises(ProfilingError):
+            self.engine.outliersCount(self.df, "nonexistent")
 
     def test_nonexistent_column_error_code(self):
-        result = self.engine.outliersCount(self.df, "nonexistent")
-        self.assertEqual(result.error_code, "E030")
+        with self.assertRaises(ProfilingError) as cm:
+            self.engine.outliersCount(self.df, "nonexistent")
+        self.assertEqual(cm.exception.error_code, "E030")
 
-    def test_unprofiled_column_returns_errors(self):
+    def test_unprofiled_column_raises(self):
         engine = profilingEngine()
         df = pl.DataFrame({"values": [1.0, 2.0, 3.0]})
-        result = engine.outliersCount(df, "values")
-        self.assertIsInstance(result, errors)
+        with self.assertRaises(ProfilingError):
+            engine.outliersCount(df, "values")
 
     def test_unprofiled_column_error_code(self):
         engine = profilingEngine()
         df = pl.DataFrame({"values": [1.0, 2.0, 3.0]})
-        result = engine.outliersCount(df, "values")
-        self.assertEqual(result.error_code, "E030")
+        with self.assertRaises(ProfilingError) as cm:
+            engine.outliersCount(df, "values")
+        self.assertEqual(cm.exception.error_code, "E030")
 
 
 class TestProfileData(unittest.TestCase):
@@ -268,23 +271,25 @@ class TestProfileData(unittest.TestCase):
         result = self.engine.profileData(df)
         self.assertIsInstance(stat_value(result, "x", "outlier_count"), float)
 
-    def test_empty_dataframe_returns_errors(self):
+    def test_empty_dataframe_raises(self):
         df = pl.DataFrame({"x": pl.Series([], dtype=pl.Float64)})
-        result = self.engine.profileData(df)
-        self.assertIsInstance(result, errors)
+        with self.assertRaises(ProfilingError):
+            self.engine.profileData(df)
 
     def test_empty_dataframe_error_code(self):
         df = pl.DataFrame({"x": pl.Series([], dtype=pl.Float64)})
-        result = self.engine.profileData(df)
-        self.assertEqual(result.error_code, "E030")
+        with self.assertRaises(ProfilingError) as cm:
+            self.engine.profileData(df)
+        self.assertEqual(cm.exception.error_code, "E030")
 
-    def test_invalid_input_type_returns_errors(self):
-        result = self.engine.profileData("not a dataframe")
-        self.assertIsInstance(result, errors)
+    def test_invalid_input_type_raises(self):
+        with self.assertRaises(ProfilingError):
+            self.engine.profileData("not a dataframe")
 
     def test_invalid_input_error_code(self):
-        result = self.engine.profileData(42)
-        self.assertEqual(result.error_code, "E030")
+        with self.assertRaises(ProfilingError) as cm:
+            self.engine.profileData(42)
+        self.assertEqual(cm.exception.error_code, "E030")
 
     def test_mixed_columns_only_numeric_get_outlier_value(self):
         df = pl.DataFrame({

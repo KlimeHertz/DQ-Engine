@@ -1,10 +1,8 @@
 from datetime import datetime, timezone
-from typing import Optional, Union
+from typing import Optional
 
-from source.helpers.errors import errors, ErrorSeverity
+from source.helpers.errors import DQEngineError, ScoringError
 from source.core.scoring_engine.types import ruleScore, dimensionScore, dataQualityScore
-
-errors.register("E032", "Failed to score data quality", ErrorSeverity.ERROR)
 
 
 class scoringEngine:
@@ -69,18 +67,16 @@ class scoringEngine:
         self.source_weights = source_weights or dict(self.DEFAULT_SOURCE_WEIGHTS)
         self.confidence_threshold = confidence_threshold
 
-    def scoreValidation(self, validation_results: dict) -> Union[dict, errors]:
+    def scoreValidation(self, validation_results: dict) -> dict:
         """
         Scores the results produced by the validation engine.
         @param validation_results : The dictionary returned by a validator's validate(),
                                     containing "expression_results" and "scalar_results".
         @return : A dictionary with the overall validation score, the per-dimension
                   scores and the per-rule scores.
+        @raise ScoringError : If the validation results cannot be scored.
         """
         try:
-            if isinstance(validation_results, errors):
-                return validation_results
-
             rule_scores = []
 
             for result in validation_results.get("expression_results", []):
@@ -114,19 +110,17 @@ class scoringEngine:
                 "rule_scores": rule_scores,
             }
         except Exception as e:
-            return errors("E032", f"Failed to score validation results: {e}")
+            raise ScoringError(f"Failed to score validation results: {e}") from e
 
-    def scoreProfile(self, profile: dict) -> Union[dict, errors]:
+    def scoreProfile(self, profile: dict) -> dict:
         """
         Scores the results produced by the profiling engine.
         @param profile : The dictionary returned by profilingEngine.profileData().
         @return : A dictionary with the overall profiling score and the per-column scores,
                   derived from null percentages and outlier counts.
+        @raise ScoringError : If the profile cannot be scored.
         """
         try:
-            if isinstance(profile, errors):
-                return profile
-
             statistics = profile["statistic"]
             columns = [col for col in profile if col not in ("statistic", "column_statistics")]
             null_idx = statistics.index("null_percentage")
@@ -152,19 +146,17 @@ class scoringEngine:
                 "column_scores": column_scores,
             }
         except Exception as e:
-            return errors("E032", f"Failed to score profiling results: {e}")
+            raise ScoringError(f"Failed to score profiling results: {e}") from e
 
-    def scoreInference(self, inferred_schema: dict) -> Union[dict, errors]:
+    def scoreInference(self, inferred_schema: dict) -> dict:
         """
         Scores the results produced by the inference engine.
         @param inferred_schema : The dictionary returned by InferenceEngine.inferSchema().
         @return : A dictionary with the overall inference score, the per-column confidence
                   scores and the columns whose type confidence is below the threshold.
+        @raise ScoringError : If the inferred schema cannot be scored.
         """
         try:
-            if isinstance(inferred_schema, errors):
-                return inferred_schema
-
             column_scores = {}
             low_confidence_columns = []
             for col, info in inferred_schema.items():
@@ -181,12 +173,12 @@ class scoringEngine:
                 "low_confidence_columns": low_confidence_columns,
             }
         except Exception as e:
-            return errors("E032", f"Failed to score inference results: {e}")
+            raise ScoringError(f"Failed to score inference results: {e}") from e
 
     def compileScore(self,
                      validation_results: Optional[dict] = None,
                      profile: Optional[dict] = None,
-                     inferred_schema: Optional[dict] = None) -> Union[dataQualityScore, errors]:
+                     inferred_schema: Optional[dict] = None) -> dataQualityScore:
         """
         Compiles the results of the different engines into a single scoring object.
         @param validation_results : The results of the validation engine (optional).
@@ -194,18 +186,17 @@ class scoringEngine:
         @param inferred_schema : The results of the inference engine (optional).
         @return : A dataQualityScore compiling every provided result, used to
                   produce the data quality report.
+        @raise ScoringError : If no engine result is provided or the compilation fails.
         """
         try:
             if validation_results is None and profile is None and inferred_schema is None:
-                return errors("E032", "At least one engine result is required to compile a score.")
+                raise ScoringError("At least one engine result is required to compile a score.")
 
             validation_score = None
             dimension_scores = {}
             rule_scores = []
             if validation_results is not None:
                 scored = self.scoreValidation(validation_results)
-                if isinstance(scored, errors):
-                    return scored
                 validation_score = scored["score"]
                 dimension_scores = scored["dimension_scores"]
                 rule_scores = scored["rule_scores"]
@@ -214,8 +205,6 @@ class scoringEngine:
             profile_column_scores = {}
             if profile is not None:
                 scored = self.scoreProfile(profile)
-                if isinstance(scored, errors):
-                    return scored
                 profiling_score = scored["score"]
                 profile_column_scores = scored["column_scores"]
 
@@ -224,8 +213,6 @@ class scoringEngine:
             low_confidence_columns = []
             if inferred_schema is not None:
                 scored = self.scoreInference(inferred_schema)
-                if isinstance(scored, errors):
-                    return scored
                 inference_score = scored["score"]
                 inference_column_scores = scored["column_scores"]
                 low_confidence_columns = scored["low_confidence_columns"]
@@ -251,8 +238,10 @@ class scoringEngine:
                 source_weights=self.source_weights,
                 scored_at=datetime.now(timezone.utc).isoformat(),
             )
+        except DQEngineError:
+            raise
         except Exception as e:
-            return errors("E032", f"Failed to compile data quality score: {e}")
+            raise ScoringError(f"Failed to compile data quality score: {e}") from e
 
     def __ruleDimension(self, rule_name: str) -> str:
         """

@@ -3,7 +3,7 @@ import shutil
 import tempfile
 import unittest
 
-from source.helpers.errors import errors
+from source.helpers.errors import NoDatabaseConnectionError, QueryExecutionError
 from source.bootstrap.connectors.sqllite import SQLiteConnector
 
 
@@ -42,15 +42,16 @@ class TestSQLiteConnectorExecuteQuery(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
-    def test_no_connection_returns_error(self):
+    def test_no_connection_raises(self):
         db = SQLiteConnector(":memory:")
-        result = db.execute_query("SELECT 1")
-        self.assertIsInstance(result, errors)
+        with self.assertRaises(NoDatabaseConnectionError):
+            db.execute_query("SELECT 1")
 
     def test_no_connection_error_code_is_E014(self):
         db = SQLiteConnector(":memory:")
-        result = db.execute_query("SELECT 1")
-        self.assertEqual(result.error_code, "E014")
+        with self.assertRaises(NoDatabaseConnectionError) as cm:
+            db.execute_query("SELECT 1")
+        self.assertEqual(cm.exception.error_code, "E014")
 
     def test_create_table_returns_empty_list(self):
         result = self.db.execute_query(
@@ -62,7 +63,13 @@ class TestSQLiteConnectorExecuteQuery(unittest.TestCase):
         self.db.execute_query("CREATE TABLE t (id INTEGER, val TEXT)")
         self.db.execute_query("INSERT INTO t VALUES (?, ?)", (1, "hello"))
         rows = self.db.execute_query("SELECT * FROM t")
-        self.assertEqual(rows, [(1, "hello")])
+        self.assertEqual([tuple(row) for row in rows], [(1, "hello")])
+
+    def test_rows_accessible_by_column_name(self):
+        self.db.execute_query("CREATE TABLE t (id INTEGER, val TEXT)")
+        self.db.execute_query("INSERT INTO t VALUES (?, ?)", (1, "hello"))
+        rows = self.db.execute_query("SELECT * FROM t")
+        self.assertEqual(rows[0]["val"], "hello")
 
     def test_parameterized_query_with_filter(self):
         self.db.execute_query("CREATE TABLE t (id INTEGER, val TEXT)")
@@ -78,13 +85,14 @@ class TestSQLiteConnectorExecuteQuery(unittest.TestCase):
         rows = self.db.execute_query("SELECT * FROM t")
         self.assertEqual(len(rows), 3)
 
-    def test_invalid_sql_returns_error(self):
-        result = self.db.execute_query("SELEKT * FORM nowhere")
-        self.assertIsInstance(result, errors)
+    def test_invalid_sql_raises(self):
+        with self.assertRaises(QueryExecutionError):
+            self.db.execute_query("SELEKT * FORM nowhere")
 
     def test_invalid_sql_error_code_is_E015(self):
-        result = self.db.execute_query("NOT VALID SQL")
-        self.assertEqual(result.error_code, "E015")
+        with self.assertRaises(QueryExecutionError) as cm:
+            self.db.execute_query("NOT VALID SQL")
+        self.assertEqual(cm.exception.error_code, "E015")
 
     def test_insert_is_committed_to_disk(self):
         tmpdir = tempfile.mkdtemp()
@@ -102,7 +110,7 @@ class TestSQLiteConnectorExecuteQuery(unittest.TestCase):
         db2.close()
         shutil.rmtree(tmpdir)
 
-        self.assertEqual(rows, [("persisted",)])
+        self.assertEqual([tuple(row) for row in rows], [("persisted",)])
 
     def test_select_returns_empty_list_when_no_rows(self):
         self.db.execute_query("CREATE TABLE t (id INTEGER)")

@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from source.helpers.errors import errors
+from source.helpers.errors import EncryptionError
 from source.helpers.secrets import Secrets
 
 
@@ -92,18 +92,18 @@ class TestDecryptString(unittest.TestCase):
         result = self.secrets.decryptString(encrypted, self.password)
         self.assertEqual(result, plaintext)
 
-    def test_wrong_password_returns_error(self):
+    def test_wrong_password_raises(self):
         encrypted = self.secrets.encryptString("secret", self.password)
-        result = self.secrets.decryptString(encrypted, "wrong_password")
-        self.assertIsInstance(result, errors)
+        with self.assertRaises(EncryptionError):
+            self.secrets.decryptString(encrypted, "wrong_password")
 
-    def test_corrupted_data_returns_error(self):
-        result = self.secrets.decryptString(b"not_valid_fernet_token", self.password)
-        self.assertIsInstance(result, errors)
+    def test_corrupted_data_raises(self):
+        with self.assertRaises(EncryptionError):
+            self.secrets.decryptString(b"not_valid_fernet_token", self.password)
 
-    def test_empty_bytes_returns_error(self):
-        result = self.secrets.decryptString(b"", self.password)
-        self.assertIsInstance(result, errors)
+    def test_empty_bytes_raises(self):
+        with self.assertRaises(EncryptionError):
+            self.secrets.decryptString(b"", self.password)
 
 
 class TestEncryptAndWriteStringToFile(unittest.TestCase):
@@ -144,11 +144,11 @@ class TestEncryptAndWriteStringToFile(unittest.TestCase):
         finally:
             os.remove(path)
 
-    def test_invalid_path_returns_error(self):
-        result = self.secrets.encryptAndWriteStringToFile(
-            "/nonexistent/path/file.enc", self.password, "data"
-        )
-        self.assertIsInstance(result, errors)
+    def test_invalid_path_raises(self):
+        with self.assertRaises(EncryptionError):
+            self.secrets.encryptAndWriteStringToFile(
+                "/nonexistent/path/file.enc", self.password, "data"
+            )
 
 
 class TestDecryptFile(unittest.TestCase):
@@ -171,25 +171,25 @@ class TestDecryptFile(unittest.TestCase):
         finally:
             os.remove(path)
 
-    def test_wrong_password_returns_error(self):
+    def test_wrong_password_raises(self):
         path = self._write_encrypted_file("secret")
         try:
-            result = self.secrets.decryptFile(path, "wrong_password")
-            self.assertIsInstance(result, errors)
+            with self.assertRaises(EncryptionError):
+                self.secrets.decryptFile(path, "wrong_password")
         finally:
             os.remove(path)
 
-    def test_nonexistent_file_returns_error(self):
-        result = self.secrets.decryptFile("/nonexistent/file.enc", self.password)
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_file_raises(self):
+        with self.assertRaises(EncryptionError):
+            self.secrets.decryptFile("/nonexistent/file.enc", self.password)
 
-    def test_non_encrypted_file_returns_error(self):
+    def test_non_encrypted_file_raises(self):
         with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as f:
             f.write(b"plain text content")
             path = f.name
         try:
-            result = self.secrets.decryptFile(path, self.password)
-            self.assertIsInstance(result, errors)
+            with self.assertRaises(EncryptionError):
+                self.secrets.decryptFile(path, self.password)
         finally:
             os.remove(path)
 
@@ -223,27 +223,27 @@ class TestDecryptJsonFile(unittest.TestCase):
         finally:
             os.remove(path)
 
-    def test_wrong_password_returns_error(self):
+    def test_wrong_password_raises(self):
         path = self._write_encrypted_json({"key": "value"})
         try:
-            result = self.secrets.decryptJsonFile(path, "wrong_password")
-            self.assertIsInstance(result, errors)
+            with self.assertRaises(EncryptionError):
+                self.secrets.decryptJsonFile(path, "wrong_password")
         finally:
             os.remove(path)
 
-    def test_invalid_json_returns_error(self):
+    def test_invalid_json_raises(self):
         with tempfile.NamedTemporaryFile(delete=False) as f:
             path = f.name
         self.secrets.encryptAndWriteStringToFile(path, self.password, "not json {{{{")
         try:
-            result = self.secrets.decryptJsonFile(path, self.password)
-            self.assertIsInstance(result, errors)
+            with self.assertRaises(EncryptionError):
+                self.secrets.decryptJsonFile(path, self.password)
         finally:
             os.remove(path)
 
-    def test_nonexistent_file_returns_error(self):
-        result = self.secrets.decryptJsonFile("/nonexistent/file.json.enc", self.password)
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_file_raises(self):
+        with self.assertRaises(EncryptionError):
+            self.secrets.decryptJsonFile("/nonexistent/file.json.enc", self.password)
 
 
 class TestEncryptFile(unittest.TestCase):
@@ -286,9 +286,9 @@ class TestEncryptFile(unittest.TestCase):
         finally:
             os.remove(path)
 
-    def test_nonexistent_file_returns_error(self):
-        result = self.secrets.encryptFile("/nonexistent/file.bin", self.password)
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_file_raises(self):
+        with self.assertRaises(EncryptionError):
+            self.secrets.encryptFile("/nonexistent/file.bin", self.password)
 
     def test_wrong_password_cannot_decrypt(self):
         with tempfile.NamedTemporaryFile(delete=False) as f:
@@ -296,8 +296,8 @@ class TestEncryptFile(unittest.TestCase):
             path = f.name
         try:
             self.secrets.encryptFile(path, self.password)
-            result = self.secrets.decryptFile(path, "wrong_password")
-            self.assertIsInstance(result, errors)
+            with self.assertRaises(EncryptionError):
+                self.secrets.decryptFile(path, "wrong_password")
         finally:
             os.remove(path)
 

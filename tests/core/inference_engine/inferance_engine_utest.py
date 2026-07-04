@@ -1,7 +1,7 @@
 import unittest
 import polars as pl
 from source.core.inference_engine.inferance_engine import InferenceEngine, inferedColumnType
-from source.helpers.errors import errors
+from source.helpers.errors import DQEngineError, InferenceError, ProfilingError
 
 
 def _engine(data: pl.DataFrame = None) -> InferenceEngine:
@@ -70,15 +70,16 @@ class TestInferColumn(unittest.TestCase):
         result = self.engine._InferenceEngine__inferColumn(df, "a")
         self.assertIsInstance(result, inferedColumnType)
 
-    def test_missing_column_returns_errors(self):
+    def test_missing_column_raises(self):
         df = pl.DataFrame({"a": [1, 2, 3]})
-        result = self.engine._InferenceEngine__inferColumn(df, "missing")
-        self.assertIsInstance(result, errors)
+        with self.assertRaises(InferenceError):
+            self.engine._InferenceEngine__inferColumn(df, "missing")
 
     def test_missing_column_error_code(self):
         df = pl.DataFrame({"a": [1, 2, 3]})
-        result = self.engine._InferenceEngine__inferColumn(df, "missing")
-        self.assertEqual(result.error_code, "E031")
+        with self.assertRaises(InferenceError) as cm:
+            self.engine._InferenceEngine__inferColumn(df, "missing")
+        self.assertEqual(cm.exception.error_code, "E031")
 
     def test_integer_column_inferred_as_int64(self):
         df = pl.DataFrame({"a": [1, 2, 3, 4, 5]})
@@ -221,23 +222,24 @@ class TestInferSchema(unittest.TestCase):
         result = self.engine.inferSchema(df)
         self.assertIn("String", result["a"]["type"])
 
-    def test_empty_dataframe_returns_errors(self):
+    def test_empty_dataframe_raises(self):
         df = pl.DataFrame({"a": pl.Series([], dtype=pl.Int64)})
-        result = self.engine.inferSchema(df)
-        self.assertIsInstance(result, errors)
+        with self.assertRaises(ProfilingError):
+            self.engine.inferSchema(df)
 
     def test_empty_dataframe_error_code(self):
         df = pl.DataFrame({"a": pl.Series([], dtype=pl.Int64)})
-        result = self.engine.inferSchema(df)
-        self.assertEqual(result.error_code, "E030")
+        with self.assertRaises(ProfilingError) as cm:
+            self.engine.inferSchema(df)
+        self.assertEqual(cm.exception.error_code, "E030")
 
-    def test_invalid_input_returns_errors(self):
-        result = self.engine.inferSchema("not a dataframe")
-        self.assertIsInstance(result, errors)
+    def test_invalid_input_raises(self):
+        with self.assertRaises(DQEngineError):
+            self.engine.inferSchema("not a dataframe")
 
-    def test_invalid_input_error_code(self):
-        result = self.engine.inferSchema(42)
-        self.assertIsInstance(result, errors)
+    def test_invalid_input_raises_for_non_dataframe(self):
+        with self.assertRaises(DQEngineError):
+            self.engine.inferSchema(42)
 
     def test_total_count_matches_row_count(self):
         df = pl.DataFrame({"a": [1, 2, 3, 4, 5]})

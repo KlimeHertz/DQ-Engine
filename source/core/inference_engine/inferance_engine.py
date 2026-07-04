@@ -1,10 +1,8 @@
-from typing import Union, NamedTuple, Tuple
+from typing import NamedTuple, Tuple
 import polars as pl
-from source.helpers.errors import errors, ErrorSeverity
+from source.helpers.errors import DQEngineError, InferenceError
 from source.core.profiling_engine import profilingEngine
 from source.core.inference_engine.types import  schemaConstraint, schemaFormats
-
-errors.register("E031", "Failed to infer schema", ErrorSeverity.ERROR)
 
 class inferedColumnType(NamedTuple):
     """
@@ -42,25 +40,22 @@ class InferenceEngine:
             return self.data.sample(n=sampleSize)
         return self.data
     
-    def inferSchema(self, data: pl.DataFrame) -> Union[dict, errors]:
+    def inferSchema(self, data: pl.DataFrame) -> dict:
         """
         Infers the schema of the provided data.
         @param data : The data to infer the schema from.
         @return : A dictionary containing the inferred schema.
+        @raise InferenceError : If the schema inference fails.
         """
-        
+
         try:
             schema = {}
             profiler = profilingEngine()
-            profile = profiler.profileData(data)
-            if isinstance(profile, errors):
-                return profile
-            
+            profiler.profileData(data)
+
             for column in data.columns:
                 column_inference = self.__inferColumn(data, column)
-                if isinstance(column_inference, errors):
-                    return column_inference
-                
+
                 schema[column] = {
                     "type": str(column_inference.type),
                     "confidence": column_inference.confidence,
@@ -70,15 +65,18 @@ class InferenceEngine:
                 }
                 
             return schema
+        except DQEngineError:
+            raise
         except Exception as e:
-            return errors("E031", f"Failed to infer schema: {e}")
-        
-        
-    def inferSemanticTypes(self, data: pl.DataFrame, inferedSchema: dict) -> Union[dict, errors]:
+            raise InferenceError(f"Failed to infer schema: {e}") from e
+
+
+    def inferSemanticTypes(self, data: pl.DataFrame, inferedSchema: dict) -> dict:
         """
         Infers the semantic types of the provided data.
         @param data : The data to infer the semantic types from.
         @return : A dictionary containing the inferred semantic types.
+        @raise InferenceError : If the semantic type inference fails.
         """
         inferedTypeAccuracy = {}
         try:
@@ -102,16 +100,19 @@ class InferenceEngine:
                         inferedSchema[column]["semantic_type"] = max(inferedTypeAccuracy[column], key=inferedTypeAccuracy[column].get)
             
             return inferedSchema
+        except DQEngineError:
+            raise
         except Exception as e:
-            return errors("E031", f"Failed to infer semantic types: {e}")
-        
-    def inferConstraints(self, data: pl.DataFrame, inferedSchema: dict, threshold: float = 0.9) -> Union[Tuple[dict, dict], errors]:
+            raise InferenceError(f"Failed to infer semantic types: {e}") from e
+
+    def inferConstraints(self, data: pl.DataFrame, inferedSchema: dict, threshold: float = 0.9) -> Tuple[dict, dict]:
         """
         Infers the constraints of the provided data.
         @param data : The data to infer the constraints from.
         @param inferedSchema : The inferred schema of the data.
         @param threshold : The confidence threshold for inferring constraints.
         @return : A tuple containing the profile and a dictionary of inferred constraints.
+        @raise InferenceError : If the constraint inference fails.
         """
         try:
             profiler = profilingEngine()
@@ -119,8 +120,6 @@ class InferenceEngine:
             lf = data.lazy()
             rowCount = data.height
             expressions = []
-            if isinstance(profile, errors):
-                return profile
 
             for column in data.columns:
                 expressions.extend([
@@ -150,8 +149,6 @@ class InferenceEngine:
             statistics = lf.select(expressions).collect().row(0, named=True)
 
             profile = self.__extendProfileWithStats(profile, statistics, inferedSchema)
-            if isinstance(profile, errors):
-                return profile
 
             constraints = {col: [] for col in data.columns}
 
@@ -182,9 +179,11 @@ class InferenceEngine:
 
 
             return (profile, constraints)
+        except DQEngineError:
+            raise
         except Exception as e:
-            return errors("E031", f"Failed to infer constraints: {e}")
-        
+            raise InferenceError(f"Failed to infer constraints: {e}") from e
+
     def __extendProfileWithStats(self, profile: dict, statistics: dict, inferedSchema: dict) -> dict:
         """
         Extends the provided profile with per-column statistics.
@@ -214,36 +213,38 @@ class InferenceEngine:
                 profile["column_statistics"][column] = column_stats
             return profile
         except Exception as e:
-            return errors("E031", f"Failed to extend profile with statistics: {e}")
-        
-    def inferAnomalies(self, data: pl.DataFrame) -> Union[dict, errors]:
+            raise InferenceError(f"Failed to extend profile with statistics: {e}") from e
+
+    def inferAnomalies(self, data: pl.DataFrame) -> dict:
         """
         Infers the anomalies of the provided data.
         @param data : The data to infer the anomalies from.
         @return : A dictionary containing the inferred anomalies.
+        @raise InferenceError : If the anomaly inference fails.
         """
         try:
             profiler = profilingEngine()
-            profile = profiler.profileData(data)
-            if isinstance(profile, errors):
-                return profile
-            
+            profiler.profileData(data)
+
             #todo : apply anomaly detection logic
             anomalies = {}
             return anomalies
+        except DQEngineError:
+            raise
         except Exception as e:
-            return errors("E031", f"Failed to infer anomalies: {e}")
-        
-        
-    def __inferColumn(self,data: pl.DataFrame, columnName: str) -> Union[inferedColumnType, errors]:
+            raise InferenceError(f"Failed to infer anomalies: {e}") from e
+
+
+    def __inferColumn(self,data: pl.DataFrame, columnName: str) -> inferedColumnType:
         """
         Infers the type, semantic type, and constraints of a specific column in the provided data.
         @param columnName : The name of the column to infer.
         @return : An inferedColumnType containing the inferred information for the specified column.
+        @raise InferenceError : If the column does not exist or the inference fails.
         """
         try:
             if columnName not in data.columns:
-                return errors("E031", f"Column '{columnName}' does not exist in the data.")
+                raise InferenceError(f"Column '{columnName}' does not exist in the data.")
 
             col_series = data[columnName].cast(pl.String, strict=False).str.strip_chars()
 
@@ -298,5 +299,7 @@ class InferenceEngine:
                 valid_count=total_valid
             )
 
+        except DQEngineError:
+            raise
         except Exception as e:
-            return errors("E031", f"Failed to infer column '{columnName}': {e}")
+            raise InferenceError(f"Failed to infer column '{columnName}': {e}") from e

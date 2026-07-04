@@ -5,7 +5,7 @@ from source.core.recommendation_engine.types import recommendation, recommendati
 from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
-from source.helpers.errors import errors
+from source.helpers.errors import RecommendationError
 
 
 def expression_result(rule_name, valid_count, invalid_count, threshold):
@@ -64,9 +64,9 @@ class TestRecommendFromValidation(unittest.TestCase):
         self.assertEqual(recommendations[0].severity, "HIGH")
         self.assertEqual(recommendations[0].dimension, "schema")
 
-    def test_propagates_errors_input(self):
-        err = errors("E035", "upstream failure")
-        self.assertIs(self.engine.recommendFromValidation(err), err)
+    def test_invalid_input_raises(self):
+        with self.assertRaises(RecommendationError):
+            self.engine.recommendFromValidation(None)
 
 
 class TestRecommendFromProfile(unittest.TestCase):
@@ -115,12 +115,9 @@ class TestRecommendFromProfile(unittest.TestCase):
         recommendations = self.engine.recommendFromProfile(profile)
         self.assertIn("single distinct value", recommendations["a"][0].message)
 
-    def test_propagates_errors_input(self):
-        err = errors("E030", "profiling failed")
-        self.assertIs(self.engine.recommendFromProfile(err), err)
-
-    def test_malformed_profile_returns_errors(self):
-        self.assertIsInstance(self.engine.recommendFromProfile({"bad": []}), errors)
+    def test_malformed_profile_raises(self):
+        with self.assertRaises(RecommendationError):
+            self.engine.recommendFromProfile({"bad": []})
 
 
 class TestRecommendFromInference(unittest.TestCase):
@@ -156,9 +153,9 @@ class TestRecommendFromInference(unittest.TestCase):
         self.assertIn("EMAIL", rec.message)
         self.assertEqual(rec.suggested_rule["rule_name"], "regex")
 
-    def test_propagates_errors_input(self):
-        err = errors("E031", "inference failed")
-        self.assertIs(self.engine.recommendFromInference(err), err)
+    def test_invalid_input_raises(self):
+        with self.assertRaises(RecommendationError):
+            self.engine.recommendFromInference(None)
 
 
 class TestRecommendFromScore(unittest.TestCase):
@@ -202,9 +199,9 @@ class TestRecommendFromScore(unittest.TestCase):
         self.assertEqual(recommendations["global_recommendations"], [])
         self.assertEqual(recommendations["column_recommendations"], {})
 
-    def test_propagates_errors_input(self):
-        err = errors("E032", "scoring failed")
-        self.assertIs(self.engine.recommendFromScore(err), err)
+    def test_invalid_input_raises(self):
+        with self.assertRaises(RecommendationError):
+            self.engine.recommendFromScore(None)
 
 
 class TestCompileRecommendations(unittest.TestCase):
@@ -213,7 +210,8 @@ class TestCompileRecommendations(unittest.TestCase):
         self.scorer = scoringEngine()
 
     def test_requires_at_least_one_result(self):
-        self.assertIsInstance(self.engine.compileRecommendations(), errors)
+        with self.assertRaises(RecommendationError):
+            self.engine.compileRecommendations()
 
     def test_returns_recommendation_report(self):
         results = {
@@ -282,9 +280,9 @@ class TestCompileRecommendations(unittest.TestCase):
         self.assertIsInstance(as_dict["global_recommendations"][0], dict)
         self.assertEqual(as_dict["global_recommendations"][0]["severity"], "MEDIUM")
 
-    def test_propagates_engine_errors(self):
-        err = errors("E030", "profiling failed upstream")
-        self.assertIs(self.engine.compileRecommendations(profile=err), err)
+    def test_malformed_profile_raises(self):
+        with self.assertRaises(RecommendationError):
+            self.engine.compileRecommendations(profile={"bad": []})
 
     def test_full_pipeline(self):
         df = pl.DataFrame({

@@ -1,7 +1,12 @@
 import unittest
 from unittest.mock import patch
 
-from source.helpers.errors import errors
+from source.helpers.errors import (
+    ErrorLogError,
+    ErrorsHistoryError,
+    ProcessedFileLogError,
+    ProcessedFilesHistoryError,
+)
 from source.helpers.persistance import HistoryManager, fileStatus, HistoryType
 
 
@@ -75,15 +80,17 @@ class TestLogProcessedFile(unittest.TestCase):
         self.assertEqual(mock_connector.execute_query.call_args.args[1], _LOG_PARAMS)
 
     @patch("source.helpers.persistance.SQLiteConnector")
-    def test_returns_error_on_exception(self, mock_cls):
+    def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        self.assertIsInstance(HistoryManager.logProcessedFile({}), errors)
+        with self.assertRaises(ProcessedFileLogError):
+            HistoryManager.logProcessedFile({})
 
     @patch("source.helpers.persistance.SQLiteConnector")
     def test_error_code_is_E021_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        result = HistoryManager.logProcessedFile({})
-        self.assertEqual(result.error_code, "E021")
+        with self.assertRaises(ProcessedFileLogError) as cm:
+            HistoryManager.logProcessedFile({})
+        self.assertEqual(cm.exception.error_code, "E021")
 
 
 class TestLogProcessedFileMetadata(unittest.TestCase):
@@ -100,15 +107,17 @@ class TestLogProcessedFileMetadata(unittest.TestCase):
         self.assertEqual(mock_connector.execute_query.call_args.args[1], _META_PARAMS)
 
     @patch("source.helpers.persistance.SQLiteConnector")
-    def test_returns_error_on_exception(self, mock_cls):
+    def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        self.assertIsInstance(HistoryManager.logProcessedFileMetadata({}), errors)
+        with self.assertRaises(ProcessedFileLogError):
+            HistoryManager.logProcessedFileMetadata({})
 
     @patch("source.helpers.persistance.SQLiteConnector")
     def test_error_code_is_E021_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        result = HistoryManager.logProcessedFileMetadata({})
-        self.assertEqual(result.error_code, "E021")
+        with self.assertRaises(ProcessedFileLogError) as cm:
+            HistoryManager.logProcessedFileMetadata({})
+        self.assertEqual(cm.exception.error_code, "E021")
 
 
 class TestLogError(unittest.TestCase):
@@ -125,15 +134,17 @@ class TestLogError(unittest.TestCase):
         self.assertEqual(mock_connector.execute_query.call_args.args[1], _ERR_PARAMS)
 
     @patch("source.helpers.persistance.SQLiteConnector")
-    def test_returns_error_on_exception(self, mock_cls):
+    def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        self.assertIsInstance(HistoryManager().logError({}), errors)
+        with self.assertRaises(ErrorLogError):
+            HistoryManager().logError({})
 
     @patch("source.helpers.persistance.SQLiteConnector")
     def test_error_code_is_E022_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        result = HistoryManager().logError({})
-        self.assertEqual(result.error_code, "E022")
+        with self.assertRaises(ErrorLogError) as cm:
+            HistoryManager().logError({})
+        self.assertEqual(cm.exception.error_code, "E022")
 
 
 class TestGetProcessedFilesHistory(unittest.TestCase):
@@ -190,15 +201,17 @@ class TestGetProcessedFilesHistory(unittest.TestCase):
         )
 
     @patch("source.helpers.persistance.SQLiteConnector")
-    def test_returns_error_on_exception(self, mock_cls):
+    def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        self.assertIsInstance(HistoryManager.getProcessedFilesHistory("client"), errors)
+        with self.assertRaises(ProcessedFilesHistoryError):
+            HistoryManager.getProcessedFilesHistory("client")
 
     @patch("source.helpers.persistance.SQLiteConnector")
     def test_error_code_is_E023_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        result = HistoryManager.getProcessedFilesHistory("client")
-        self.assertEqual(result.error_code, "E023")
+        with self.assertRaises(ProcessedFilesHistoryError) as cm:
+            HistoryManager.getProcessedFilesHistory("client")
+        self.assertEqual(cm.exception.error_code, "E023")
 
 
 class TestGetErrorsHistory(unittest.TestCase):
@@ -254,15 +267,17 @@ class TestGetErrorsHistory(unittest.TestCase):
         )
 
     @patch("source.helpers.persistance.SQLiteConnector")
-    def test_returns_error_on_exception(self, mock_cls):
+    def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        self.assertIsInstance(HistoryManager().getErrorsHistory("client"), errors)
+        with self.assertRaises(ErrorsHistoryError):
+            HistoryManager().getErrorsHistory("client")
 
     @patch("source.helpers.persistance.SQLiteConnector")
     def test_error_code_is_E024_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
-        result = HistoryManager().getErrorsHistory("client")
-        self.assertEqual(result.error_code, "E024")
+        with self.assertRaises(ErrorsHistoryError) as cm:
+            HistoryManager().getErrorsHistory("client")
+        self.assertEqual(cm.exception.error_code, "E024")
 
 
 if __name__ == "__main__":

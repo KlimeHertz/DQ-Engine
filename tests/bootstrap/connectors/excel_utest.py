@@ -6,7 +6,7 @@ import unittest
 import openpyxl
 import polars as pl
 
-from source.helpers.errors import errors
+from source.helpers.errors import ExcelReadError
 from source.bootstrap.connectors.excel import ExcelLoader
 
 
@@ -113,23 +113,23 @@ class TestReadExcelWithDataRange(unittest.TestCase):
 
     # --- failure cases ---
 
-    def test_nonexistent_file_returns_error(self):
-        result = ExcelLoader("/nonexistent/file.xlsx").readExcelWithDataRange()
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_file_raises(self):
+        with self.assertRaises(ExcelReadError):
+            ExcelLoader("/nonexistent/file.xlsx").readExcelWithDataRange()
 
-    def test_nonexistent_sheet_returns_error(self):
-        result = ExcelLoader(self.path).readExcelWithDataRange(sheet_name="NoSuchSheet")
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_sheet_raises(self):
+        with self.assertRaises(ExcelReadError):
+            ExcelLoader(self.path).readExcelWithDataRange(sheet_name="NoSuchSheet")
 
-    def test_invalid_cell_range_too_few_points_returns_error(self):
-        result = ExcelLoader(self.path).readExcelWithDataRange(cell_range=[(1, 1)])
-        self.assertIsInstance(result, errors)
+    def test_invalid_cell_range_too_few_points_raises(self):
+        with self.assertRaises(ExcelReadError):
+            ExcelLoader(self.path).readExcelWithDataRange(cell_range=[(1, 1)])
 
-    def test_invalid_cell_range_bad_inner_length_returns_error(self):
-        result = ExcelLoader(self.path).readExcelWithDataRange(
-            cell_range=[(1, 2, 3), (4, 5)]
-        )
-        self.assertIsInstance(result, errors)
+    def test_invalid_cell_range_bad_inner_length_raises(self):
+        with self.assertRaises(ExcelReadError):
+            ExcelLoader(self.path).readExcelWithDataRange(
+                cell_range=[(1, 2, 3), (4, 5)]
+            )
 
 
 class TestReadExcel(unittest.TestCase):
@@ -169,13 +169,13 @@ class TestReadExcel(unittest.TestCase):
         result = ExcelLoader(self.path).readExcel(sheet_name="Data")
         self.assertIsInstance(result, pl.DataFrame)
 
-    def test_nonexistent_sheet_returns_error(self):
-        result = ExcelLoader(self.path).readExcel(sheet_name="NoSuchSheet")
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_sheet_raises(self):
+        with self.assertRaises(ExcelReadError):
+            ExcelLoader(self.path).readExcel(sheet_name="NoSuchSheet")
 
-    def test_nonexistent_file_returns_error(self):
-        result = ExcelLoader("/nonexistent/file.xlsx").readExcel()
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_file_raises(self):
+        with self.assertRaises(ExcelReadError):
+            ExcelLoader("/nonexistent/file.xlsx").readExcel()
 
 
 class TestReadExcelAllSheets(unittest.TestCase):
@@ -229,9 +229,9 @@ class TestReadExcelAllSheets(unittest.TestCase):
         result = ExcelLoader(self.path).readExcelAllSheets(hasheader=False)
         self.assertIsInstance(result, dict)
 
-    def test_nonexistent_file_returns_error(self):
-        result = ExcelLoader("/nonexistent/file.xlsx").readExcelAllSheets()
-        self.assertIsInstance(result, errors)
+    def test_nonexistent_file_raises(self):
+        with self.assertRaises(ExcelReadError):
+            ExcelLoader("/nonexistent/file.xlsx").readExcelAllSheets()
 
 
 if __name__ == "__main__":

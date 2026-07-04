@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import yaml
 
-from source.helpers.errors import errors
+from source.helpers.errors import ConfigLoadError
 from source.bootstrap.config.config_manager import config_manager
 
 
@@ -60,24 +60,24 @@ class TestLoadRulesConfig(unittest.TestCase):
 
         self.assertEqual(result, [])
 
-    def test_missing_file_returns_error(self):
+    def test_missing_file_raises(self):
         manager = config_manager(SimpleNamespace(rulesConfig="/nonexistent/rules.yaml"))
 
-        result = manager.loadRulesConfig()
+        with self.assertRaises(ConfigLoadError) as cm:
+            manager.loadRulesConfig()
 
-        self.assertIsInstance(result, errors)
-        self.assertEqual(result.error_code, "E033")
+        self.assertEqual(cm.exception.error_code, "E033")
 
-    def test_malformed_yaml_returns_error(self):
+    def test_malformed_yaml_raises(self):
         path = os.path.join(self.tmpdir, "bad.yaml")
         with open(path, "w") as f:
             f.write(":\n  bad: yaml: [\n  - invalid")
         manager = config_manager(SimpleNamespace(rulesConfig=path))
 
-        result = manager.loadRulesConfig()
+        with self.assertRaises(ConfigLoadError) as cm:
+            manager.loadRulesConfig()
 
-        self.assertIsInstance(result, errors)
-        self.assertEqual(result.error_code, "E033")
+        self.assertEqual(cm.exception.error_code, "E033")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.scoring_engine.types import dataQualityScore
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
-from source.helpers.errors import errors
+from source.helpers.errors import ScoringError
 
 
 def expression_result(rule_name, valid_count, invalid_count, threshold):
@@ -105,13 +105,14 @@ class TestScoreValidation(unittest.TestCase):
         scored = engine.scoreValidation(results)
         self.assertAlmostEqual(scored["score"], 75.0)
 
-    def test_propagates_errors_input(self):
-        err = errors("E032", "upstream failure")
-        self.assertIs(self.engine.scoreValidation(err), err)
+    def test_invalid_input_raises(self):
+        with self.assertRaises(ScoringError):
+            self.engine.scoreValidation(None)
 
-    def test_malformed_results_return_errors(self):
+    def test_malformed_results_raise(self):
         results = {"expression_results": [{"rule_name": "not_null"}], "scalar_results": []}
-        self.assertIsInstance(self.engine.scoreValidation(results), errors)
+        with self.assertRaises(ScoringError):
+            self.engine.scoreValidation(results)
 
     def test_scores_real_validator_output(self):
         df = pl.DataFrame({"id": [1, 2, 3, None], "name": ["a", "b", "b", "c"]})
@@ -121,7 +122,6 @@ class TestScoreValidation(unittest.TestCase):
             {"rule_name": "schema_required_cols", "column_ids": ["id", "name"]},
         ])
         scored = self.engine.scoreValidation(results)
-        self.assertNotIsInstance(scored, errors)
         self.assertEqual(len(scored["rule_scores"]), 2)
 
 
@@ -133,7 +133,6 @@ class TestScoreProfile(unittest.TestCase):
         df = pl.DataFrame({"a": [1.0, 2.0, 3.0, None], "b": ["x", "y", "z", "w"]})
         profile = profilingEngine().profileData(df)
         scored = self.engine.scoreProfile(profile)
-        self.assertNotIsInstance(scored, errors)
         self.assertCountEqual(scored["column_scores"].keys(), ["a", "b"])
 
     def test_column_without_nulls_or_outliers_scores_100(self):
@@ -155,12 +154,13 @@ class TestScoreProfile(unittest.TestCase):
         expected = (scored["column_scores"]["full"] + scored["column_scores"]["half"]) / 2
         self.assertAlmostEqual(scored["score"], expected)
 
-    def test_propagates_errors_input(self):
-        err = errors("E030", "empty dataframe")
-        self.assertIs(self.engine.scoreProfile(err), err)
+    def test_invalid_input_raises(self):
+        with self.assertRaises(ScoringError):
+            self.engine.scoreProfile(None)
 
-    def test_malformed_profile_returns_errors(self):
-        self.assertIsInstance(self.engine.scoreProfile({"no_statistic": []}), errors)
+    def test_malformed_profile_raises(self):
+        with self.assertRaises(ScoringError):
+            self.engine.scoreProfile({"no_statistic": []})
 
 
 class TestScoreInference(unittest.TestCase):
@@ -188,9 +188,9 @@ class TestScoreInference(unittest.TestCase):
         scored = self.engine.scoreInference({})
         self.assertEqual(scored["score"], 0.0)
 
-    def test_propagates_errors_input(self):
-        err = errors("E031", "inference failure")
-        self.assertIs(self.engine.scoreInference(err), err)
+    def test_invalid_input_raises(self):
+        with self.assertRaises(ScoringError):
+            self.engine.scoreInference(None)
 
 
 class TestCompileScore(unittest.TestCase):
@@ -205,7 +205,8 @@ class TestCompileScore(unittest.TestCase):
         }
 
     def test_requires_at_least_one_result(self):
-        self.assertIsInstance(self.engine.compileScore(), errors)
+        with self.assertRaises(ScoringError):
+            self.engine.compileScore()
 
     def test_returns_data_quality_score(self):
         score = self.engine.compileScore(validation_results=self.validation_results)
@@ -256,10 +257,9 @@ class TestCompileScore(unittest.TestCase):
         self.assertIsInstance(as_dict["dimension_scores"]["completeness"], dict)
         self.assertIsInstance(as_dict["rule_scores"][0], dict)
 
-    def test_propagates_engine_errors(self):
-        err = errors("E030", "profiling failed upstream")
-        result = self.engine.compileScore(profile=err)
-        self.assertIs(result, err)
+    def test_malformed_profile_raises(self):
+        with self.assertRaises(ScoringError):
+            self.engine.compileScore(profile={"no_statistic": []})
 
     def test_full_pipeline_compilation(self):
         df = pl.DataFrame({"id": [1, 2, 3, 4], "name": ["a", "b", "c", None]})
