@@ -11,6 +11,11 @@ class RuleResult:
 
 
 class polars_validator(AValidator):
+    """
+    This class is responsible for validating data using the Polars library. It provides methods to apply various validation rules on a Polars DataFrame and returns the results of these validations.
+    the class is initialized with a Polars DataFrame and collects its schema and column names for validation purposes.
+    the results of the validation rules are returned as a dictionary containing both expression-based results and scalar results.
+    """
     def __init__(self, data: pl.DataFrame):
         self.data = data
         ldf = data.lazy()

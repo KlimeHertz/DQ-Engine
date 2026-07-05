@@ -3,6 +3,7 @@ from typing import Union
 from source.bootstrap.connectors.csv import CSVLoader
 from source.bootstrap.connectors.excel import ExcelLoader
 from source.bootstrap.connectors.sqllite import SQLiteConnector
+from source.bootstrap.connectors.aconnector import abstractConnector
 from source.helpers.errors import UnsupportedConnectorError
 
 
@@ -12,7 +13,7 @@ class connectorFactory:
     """
 
     @staticmethod
-    def get_connector(connector_type: str, params: dict) -> Union[ExcelLoader, CSVLoader, SQLiteConnector]:
+    def get_connector(connector_type: str, params: dict) -> abstractConnector:
         """
         Returns an instance of the requested connector type.
 

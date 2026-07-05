@@ -1,6 +1,5 @@
 from . import (
     audit,
-    connectors,
     history,
     init,
     profile,
@@ -12,7 +11,6 @@ from . import (
 
 __all__ = [
     "audit",
-    "connectors",
     "history",
     "init",
     "profile",

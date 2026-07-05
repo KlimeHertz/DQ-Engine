@@ -31,7 +31,7 @@ class CSVLoader(abstractConnector):
         @raise CSVReadError : If the file cannot be read.
         """
         try:
-            return pl.read_csv(self.file_path, has_header=hasheader, sep=separator)
+            return pl.read_csv(self.file_path, has_header=hasheader, separator=separator)
 
         except Exception as e:
             raise CSVReadError(f"'{self.file_path}': {e}") from e
@@ -46,7 +46,7 @@ class CSVLoader(abstractConnector):
         @raise CSVReadError : If the file cannot be read.
         """
         try:
-            df = pl.read_csv(self.file_path, has_header=hasheader, sep=separator)
+            df = pl.read_csv(self.file_path, has_header=hasheader, separator=separator)
             metadata = {
                 "num_rows": df.height,
                 "num_columns": df.width,

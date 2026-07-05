@@ -250,3 +250,12 @@ class ReportGenerationError(DQEngineError):
 class ContextLoadError(DQEngineError):
     error_code = "E037"
     error_msg  = "Failed to load context"
+
+
+# ----------------------------------------------------------------------
+# Core engines / config / reporting (E04x)
+# ----------------------------------------------------------------------
+
+class ValidationError(DQEngineError):
+    error_code = "E040"
+    error_msg  = "Failed to validate data"
