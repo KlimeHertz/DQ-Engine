@@ -1,6 +1,7 @@
 import os
-
+import json
 from source.helpers.errors import (
+    ConfigLoadError,
     DirectoryCreateError,
     DirectoryDeleteError,
     DirectoryListError,
@@ -9,6 +10,7 @@ from source.helpers.errors import (
     FileMoveError,
 )
 
+SUPPORTED_INPUT_TYPES = ("csv", "excel", "sqlite")
 
 class fileManager:
     def __init__(self):
@@ -29,6 +31,7 @@ class fileManager:
         except OSError as e:
             raise FileMoveError(f"'{sourcePath}' -> '{destinationPath}': {e}") from e
 
+    @classmethod
     def deleteFile(cls, filePath: str) -> bool:
         """
         Deletes a file at the specified filePath.
@@ -42,6 +45,7 @@ class fileManager:
         except OSError as e:
             raise FileDeleteError(f"'{filePath}': {e}") from e
 
+    @classmethod
     def createFile(cls, filePath: str) -> bool:
         """
         Creates a new file at the specified filePath.
@@ -56,6 +60,7 @@ class fileManager:
         except OSError as e:
             raise FileCreateError(f"'{filePath}': {e}") from e
 
+    @classmethod
     def createDirectory(cls, dirPath: str) -> bool:
         """
         Creates a new directory at the specified dirPath.
@@ -69,6 +74,7 @@ class fileManager:
         except OSError as e:
             raise DirectoryCreateError(f"'{dirPath}': {e}") from e
 
+    @classmethod
     def deleteDirectory(cls, dirPath: str) -> bool:
         """
         Deletes a directory at the specified dirPath.
@@ -82,6 +88,7 @@ class fileManager:
         except OSError as e:
             raise DirectoryDeleteError(f"'{dirPath}': {e}") from e
 
+    @classmethod
     def listFiles(cls, dirPath: str) -> list:
         """
         Lists all files in the specified directory.
@@ -93,3 +100,72 @@ class fileManager:
             return os.listdir(dirPath)
         except OSError as e:
             raise DirectoryListError(f"'{dirPath}': {e}") from e
+    
+    @staticmethod
+    def resolveConfigPath(configPath: str, inputDir: str) -> str:
+        """
+        Resolves the configuration file path: used as provided when it points to an
+        existing file, otherwise looked up inside the context input folder.
+    
+        @param configPath : Path to the configuration file as given on the command line.
+        @param inputDir   : The input folder of the selected context.
+        @return           : The path of an existing configuration file.
+        @raise ConfigLoadError : If the file cannot be found in either location.
+        """
+        if os.path.isfile(configPath):
+            return configPath
+    
+        candidate = os.path.join(inputDir, configPath)
+        if os.path.isfile(candidate):
+            return candidate
+    
+        raise ConfigLoadError(f"Configuration file '{configPath}' not found (also looked inside '{inputDir}').")
+    
+    @staticmethod
+    def validateJsonFile(jsonFilePath: str) -> dict:
+        """
+        Validates the provided input configuration json file and returns its content.
+
+        @param jsonFilePath : Path to the input configuration JSON file.
+        @return             : The configuration dictionary.
+        @raise ConfigLoadError : If the file cannot be read or the configuration is invalid.
+        """
+        try:
+            with open(jsonFilePath, "r") as f:
+                config = json.load(f)
+        except OSError as e:
+            raise ConfigLoadError(f"'{jsonFilePath}': {e}") from e
+        except ValueError as e:
+            raise ConfigLoadError(f"'{jsonFilePath}': {e}") from e
+
+        if not isinstance(config, dict):
+            raise ConfigLoadError(f"'{jsonFilePath}': the configuration must be a JSON object.")
+
+        input_type = config.get("type", "").lower()
+        if input_type not in SUPPORTED_INPUT_TYPES:
+            raise ConfigLoadError(
+                f"Invalid type '{input_type}' in '{jsonFilePath}'. "
+                f"Must be one of: {', '.join(repr(t) for t in SUPPORTED_INPUT_TYPES)}."
+            )
+        config["type"] = input_type
+
+        # older configs used 'delimiter' / 'has_header'; the loaders read 'separator' / 'hasheader'
+        if "delimiter" in config and "separator" not in config:
+            config["separator"] = config["delimiter"]
+        if "has_header" in config and "hasheader" not in config:
+            config["hasheader"] = config["has_header"]
+
+        if input_type in ("csv", "excel") and not config.get("file_path"):
+            raise ConfigLoadError(f"Missing 'file_path' for {input_type} configuration in '{jsonFilePath}'.")
+
+        if input_type == "excel" and config.get("cell_range") in ("", "None"):
+            config["cell_range"] = None
+
+        if input_type == "sqlite":
+            missing = [key for key in ("connection_uri", "query") if not config.get(key)]
+            if missing:
+                raise ConfigLoadError(
+                    f"Missing {', '.join(repr(k) for k in missing)} for sqlite configuration in '{jsonFilePath}'."
+                )
+
+        return config

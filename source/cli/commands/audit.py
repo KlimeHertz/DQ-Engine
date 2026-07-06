@@ -8,18 +8,16 @@ from source.core.scoring_engine import scoringEngine
 from source.core.recommendation_engine import recommendationEngine
 from source.reporting.report_engine import reportEngine
 from source.bootstrap.config.config_manager import config_manager, contextLoader
-from source.helpers.errors import ConfigLoadError
 import typer
 import os
-import json
+from source.helpers.filemanager import fileManager
 
-SUPPORTED_INPUT_TYPES = ("csv", "excel", "sqlite")
 
 
 @app.command("audit", help="Audit the data to generate a data quality report inside the output folder.")
 @cli_guard
 def audit(client_name: str = typer.Argument(..., help="The name of the project owner."),
-          config_file: str = typer.Option("config.json", "--config-file", "-cf", help="Path to the configuration file, absolute or relative to the context input folder. Default is 'config.json'.")):
+          config_file: str = typer.Option("config.json", "--config-file", "-cf", help="Path to the configuration file, absolute or relative to the context input folder")):
     """
     the configuration for the input data is provided in the config.json file. The configuration file should be placed inside the input folder.
     The configuration file should contain the following information:
@@ -49,8 +47,8 @@ def audit(client_name: str = typer.Argument(..., help="The name of the project o
 
     ctx = ctxs[ctx_id]
 
-    config_path = resolveConfigPath(config_file, ctx.inputDir)
-    input_config = validateJsonFile(config_path)
+    config_path = fileManager.resolveConfigPath(config_file, ctx.inputDir)
+    input_config = fileManager.validateJsonFile(config_path)
 
     # Load the data using the connector factory
     connector = connectorFactory.get_connector(input_config["type"], input_config)
@@ -96,70 +94,6 @@ def audit(client_name: str = typer.Argument(..., help="The name of the project o
     typer.echo(f"Data quality report written to '{report_path}'.")
 
 
-def resolveConfigPath(configPath: str, inputDir: str) -> str:
-    """
-    Resolves the configuration file path: used as provided when it points to an
-    existing file, otherwise looked up inside the context input folder.
-
-    @param configPath : Path to the configuration file as given on the command line.
-    @param inputDir   : The input folder of the selected context.
-    @return           : The path of an existing configuration file.
-    @raise ConfigLoadError : If the file cannot be found in either location.
-    """
-    if os.path.isfile(configPath):
-        return configPath
-
-    candidate = os.path.join(inputDir, configPath)
-    if os.path.isfile(candidate):
-        return candidate
-
-    raise ConfigLoadError(f"Configuration file '{configPath}' not found (also looked inside '{inputDir}').")
 
 
-def validateJsonFile(jsonFilePath: str) -> dict:
-    """
-    Validates the provided input configuration json file and returns its content.
 
-    @param jsonFilePath : Path to the input configuration JSON file.
-    @return             : The configuration dictionary.
-    @raise ConfigLoadError : If the file cannot be read or the configuration is invalid.
-    """
-    try:
-        with open(jsonFilePath, "r") as f:
-            config = json.load(f)
-    except OSError as e:
-        raise ConfigLoadError(f"'{jsonFilePath}': {e}") from e
-    except ValueError as e:
-        raise ConfigLoadError(f"'{jsonFilePath}': {e}") from e
-
-    if not isinstance(config, dict):
-        raise ConfigLoadError(f"'{jsonFilePath}': the configuration must be a JSON object.")
-
-    input_type = config.get("type", "").lower()
-    if input_type not in SUPPORTED_INPUT_TYPES:
-        raise ConfigLoadError(
-            f"Invalid type '{input_type}' in '{jsonFilePath}'. "
-            f"Must be one of: {', '.join(repr(t) for t in SUPPORTED_INPUT_TYPES)}."
-        )
-    config["type"] = input_type
-
-    # older configs used 'delimiter' / 'has_header'; the loaders read 'separator' / 'hasheader'
-    if "delimiter" in config and "separator" not in config:
-        config["separator"] = config["delimiter"]
-    if "has_header" in config and "hasheader" not in config:
-        config["hasheader"] = config["has_header"]
-
-    if input_type in ("csv", "excel") and not config.get("file_path"):
-        raise ConfigLoadError(f"Missing 'file_path' for {input_type} configuration in '{jsonFilePath}'.")
-
-    if input_type == "excel" and config.get("cell_range") in ("", "None"):
-        config["cell_range"] = None
-
-    if input_type == "sqlite":
-        missing = [key for key in ("connection_uri", "query") if not config.get(key)]
-        if missing:
-            raise ConfigLoadError(
-                f"Missing {', '.join(repr(k) for k in missing)} for sqlite configuration in '{jsonFilePath}'."
-            )
-
-    return config
