@@ -1,0 +1,48 @@
+# Example rules file for `dq-engine audit`.
+#
+# One top-level `rules` list; each entry names a rule (`rule_name`) and gives
+# exactly that rule's parameters — see examples/README.md for the full
+# catalogue. Rules are validated when the config is loaded: a typo'd name or a
+# missing parameter fails immediately, before any data is read.
+#
+# `threshold` is the minimum share of valid rows (0..1) for the rule to pass.
+
+rules:
+  # completeness: the column must be almost entirely filled
+  - rule_name: not_null
+    column_id: customer_email
+    threshold: 0.99
+
+  # validity: values must match a format
+  - rule_name: regex
+    column_id: customer_email
+    regex_pattern: "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
+    threshold: 0.95
+
+  # validity: numeric bounds
+  - rule_name: range
+    column_id: amount
+    min_value: 0
+    max_value: 100000
+    threshold: 0.99
+
+  # validity: the column must parse as a date in the given format
+  - rule_name: parseable_date
+    column_id: order_date
+    date_format: "%Y-%m-%d"
+    threshold: 0.99
+
+  # validity: values must be castable to a type ("int64", "float64", "string", ...)
+  - rule_name: type_castable
+    column_id: amount
+    data_type: float64
+    threshold: 0.99
+
+  # uniqueness: no duplicate identifiers
+  - rule_name: unique
+    column_id: order_id
+    threshold: 1.0
+
+  # schema: these columns must exist in the dataset
+  - rule_name: schema_required_cols
+    column_ids: [order_id, customer_email, amount, order_date]

@@ -1,0 +1,5 @@
+{
+    "type": "sqlite",
+    "connection_uri": "sqlite://C:/data/sales.db",
+    "query": "SELECT order_id, customer_email, amount, order_date FROM orders"
+}

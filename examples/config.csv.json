@@ -1,0 +1,6 @@
+{
+    "type": "csv",
+    "file_path": "customers.csv",
+    "separator": ",",
+    "hasheader": true
+}
