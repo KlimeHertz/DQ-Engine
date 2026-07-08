@@ -1,19 +1,20 @@
-import sqlite3
+import re
 
 import polars as pl
 
 from source.bootstrap.connectors.aconnector import abstractConnector
-from source.helpers.errors import (
-    DatabaseConnectionError,
-    NoDatabaseConnectionError,
-    QueryExecutionError,
-)
+from source.helpers.errors import QueryExecutionError
+
+# connectorx cannot parse a bare Windows drive colon ("sqlite://C:/...");
+# the drive letter's colon must be percent-encoded ("sqlite://C%3A/...").
+_WINDOWS_DRIVE = re.compile(r"^(sqlite://+)([A-Za-z]):", re.IGNORECASE)
 
 
 class SQLiteConnector(abstractConnector):
-    def __init__(self, db_path):
-        self.db_path = db_path
-        self.connection = None
+    """
+    Source connector loading user data from a SQLite database. The engine's
+    own metadata store lives in source/helpers/metadata_repository.py.
+    """
 
     def load(self, params) -> pl.DataFrame:
         """
@@ -28,52 +29,10 @@ class SQLiteConnector(abstractConnector):
 
         if not query:
             raise QueryExecutionError("No SQL query provided in parameters.")
+        if not connection_uri:
+            raise QueryExecutionError("No connection_uri provided in parameters.")
         try:
-            return pl.read_database_uri(connection_uri, query)
+            connection_uri = _WINDOWS_DRIVE.sub(lambda m: f"{m.group(1)}{m.group(2)}%3A", connection_uri)
+            return pl.read_database_uri(query, connection_uri)
         except Exception as e:
             raise QueryExecutionError(f"Error executing query: {e}") from e
-
-    def connect(self):
-        """
-        Opens a connection to the SQLite database.
-
-        @return : The SQLite connection object.
-        @raise DatabaseConnectionError : If the connection fails.
-        """
-        try:
-            self.connection = sqlite3.connect(self.db_path)
-            # allow rows to be accessed by column name
-            self.connection.row_factory = sqlite3.Row
-            return self.connection
-        except sqlite3.Error as e:
-            raise DatabaseConnectionError(f"Error connecting to SQLite database: {e}") from e
-
-    def execute_query(self, query, params=None):
-        """
-        Executes an SQL query on the connected SQLite database.
-
-        @param query : The SQL query to be executed.
-        @param params : Optional parameters for parameterized queries.
-        @return : The result of the query execution.
-        @raise NoDatabaseConnectionError : If connect() was not called first.
-        @raise QueryExecutionError : If the execution fails.
-        """
-        if not self.connection:
-            raise NoDatabaseConnectionError("No active database connection.")
-        try:
-            cursor = self.connection.cursor()
-            if params:
-                cursor.execute(query, params)
-            else:
-                cursor.execute(query)
-
-            self.connection.commit()
-
-            return cursor.fetchall()
-        except sqlite3.Error as e:
-            raise QueryExecutionError(f"Error executing query: {e}") from e
-
-    def close(self):
-        if self.connection:
-            self.connection.close()
-            self.connection = None

@@ -1,6 +1,6 @@
 import typer
 from source.cli.app import app, cli_guard
-from source.helpers.persistence import HistoryManager
+from source.helpers.metadata_repository import MetadataRepository
 
 
 @app.command()
@@ -21,7 +21,7 @@ def history(clientName: str = typer.Option(..., help="The name of the project ow
         raise typer.Exit(code=1)
 
     if historyType == "PROCESSED_FILE":
-        history = HistoryManager.getProcessedFilesHistory(clientName)
+        history = MetadataRepository().getProcessedFilesHistory(clientName)
         typer.echo(f"Processed Files History for {clientName}:")
         for run in history:
             typer.echo(f"\nRun ID: {run['run_id']}")
@@ -29,7 +29,7 @@ def history(clientName: str = typer.Option(..., help="The name of the project ow
                 typer.echo(f"File Name: {entry['file_name']}, Status: {entry['status']}, Error Code: {entry['error_code']}, Error Message: {entry['error_msg']}, Row Count: {entry['rowCount']}, Column Count: {entry['columnCount']}, Execution Time (s): {entry['execution_time_s']}")
 
     if historyType == "ERROR":
-        history = HistoryManager().getErrorsHistory(clientName)
+        history = MetadataRepository().getErrorsHistory(clientName)
         typer.echo(f"Errors History for {clientName}:")
         for run in history:
             typer.echo(f"\nRun ID: {run['run_id']}")

@@ -4,8 +4,7 @@ import uuid
 
 from yaml import SafeLoader, load
 
-from source.bootstrap.connectors import SQLiteConnector
-from source.helpers.db_path import getDatabasePath
+from source.helpers.metadata_repository import MetadataRepository
 from source.helpers.errors import (
     ContextRegistrationError,
     DQEngineError,
@@ -101,26 +100,22 @@ class context:
         @return : True if the registration succeeded.
         @raise ContextRegistrationError : If the registration fails.
         """
-        db = SQLiteConnector(getDatabasePath())
         try:
-            db.connect()
-            db.execute_query(
-                "CREATE TABLE IF NOT EXISTS context "
-                "(id TEXT PRIMARY KEY, client_name TEXT, project_name TEXT, working_dir TEXT, "
-                "input_dir TEXT, output_dir TEXT, rules_config TEXT, run_id TEXT)"
-            )
-            db.execute_query(
-                "INSERT INTO context (id,client_name, project_name, working_dir, input_dir, output_dir, rules_config, run_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (self.runId, self.clientName, self.projectName, self.workingDir, self.inputDir, self.outputDir, self.rulesConfig, self.runId)
+            MetadataRepository().registerContext(
+                id=self.runId,
+                client_name=self.clientName,
+                project_name=self.projectName,
+                working_dir=self.workingDir,
+                input_dir=self.inputDir,
+                output_dir=self.outputDir,
+                rules_config=self.rulesConfig,
+                run_id=self.runId,
             )
             return True
         except DQEngineError:
             raise
         except Exception as e:
             raise ContextRegistrationError(str(e)) from e
-        finally:
-            db.close()
 
     def __verifyRules(self) -> bool:
         """

@@ -15,7 +15,6 @@ from source.helpers.errors import (
     WorkingDirCreationError,
 )
 from source.cli.context import context
-from source.helpers.db_path import getDatabasePath
 
 
 def make_rules_file(directory: str, content: dict = None) -> str:
@@ -25,22 +24,20 @@ def make_rules_file(directory: str, content: dict = None) -> str:
     return path
 
 
-def make_mock_db():
-    """Returns a mock SQLiteConnector instance with all methods pre-configured."""
-    mock_db = MagicMock()
-    mock_db.connect.return_value = None
-    mock_db.execute_query.return_value = []
-    mock_db.close.return_value = None
-    return mock_db
+def make_mock_repo():
+    """Returns a mock MetadataRepository instance with registration pre-configured."""
+    mock_repo = MagicMock()
+    mock_repo.registerContext.return_value = True
+    return mock_repo
 
 
 class TestContextDefaults(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self.rules_file = make_rules_file(self.tmpdir)
-        self.db_patcher = patch("source.cli.context.SQLiteConnector")
+        self.db_patcher = patch("source.cli.context.MetadataRepository")
         mock_cls = self.db_patcher.start()
-        mock_cls.return_value = make_mock_db()
+        mock_cls.return_value = make_mock_repo()
 
     def tearDown(self):
         self.db_patcher.stop()
@@ -69,9 +66,9 @@ class TestContextSuccess(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self.rules_file = make_rules_file(self.tmpdir)
-        self.db_patcher = patch("source.cli.context.SQLiteConnector")
+        self.db_patcher = patch("source.cli.context.MetadataRepository")
         mock_cls = self.db_patcher.start()
-        mock_cls.return_value = make_mock_db()
+        mock_cls.return_value = make_mock_repo()
 
     def tearDown(self):
         self.db_patcher.stop()
@@ -118,9 +115,9 @@ class TestContextSuccess(unittest.TestCase):
 class TestContextRulesVerification(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
-        self.db_patcher = patch("source.cli.context.SQLiteConnector")
+        self.db_patcher = patch("source.cli.context.MetadataRepository")
         mock_cls = self.db_patcher.start()
-        mock_cls.return_value = make_mock_db()
+        mock_cls.return_value = make_mock_repo()
 
     def tearDown(self):
         self.db_patcher.stop()
@@ -180,41 +177,34 @@ class TestContextRegisterInDb(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self.rules_file = make_rules_file(self.tmpdir)
-        self.db_patcher = patch("source.cli.context.SQLiteConnector")
-        self.MockSQLiteConnector = self.db_patcher.start()
-        self.mock_db = make_mock_db()
-        self.MockSQLiteConnector.return_value = self.mock_db
+        self.db_patcher = patch("source.cli.context.MetadataRepository")
+        self.MockRepository = self.db_patcher.start()
+        self.mock_repo = make_mock_repo()
+        self.MockRepository.return_value = self.mock_repo
 
     def tearDown(self):
         self.db_patcher.stop()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def test_db_is_called_on_successful_context(self):
-        with patch.dict(os.environ, {"DQ_ENGINE_DB": os.path.join(self.tmpdir, "meta.db")}):
-            context("client", "project", self.tmpdir, None, None, self.rules_file)
-            self.MockSQLiteConnector.assert_called_once_with(getDatabasePath())
-        self.mock_db.connect.assert_called_once()
-
-    def test_create_table_is_executed(self):
+    def test_repository_is_called_on_successful_context(self):
         context("client", "project", self.tmpdir, None, None, self.rules_file)
-        first_call = self.mock_db.execute_query.call_args_list[0]
-        self.assertIn("CREATE TABLE IF NOT EXISTS context", first_call.args[0])
+        self.mock_repo.registerContext.assert_called_once()
 
-    def test_insert_is_executed_with_correct_fields(self):
+    def test_register_receives_correct_fields(self):
         ctx = context("MyClient", "project", self.tmpdir, None, None, self.rules_file)
-        insert_call = self.mock_db.execute_query.call_args_list[1]
-        params = insert_call.args[1]
-        self.assertIn("MyClient", params)
-        self.assertIn(self.tmpdir, params)
-        self.assertIn(ctx.inputDir, params)
-        self.assertIn(ctx.outputDir, params)
-        self.assertIn(self.rules_file, params)
+        kwargs = self.mock_repo.registerContext.call_args.kwargs
+        self.assertEqual(kwargs["client_name"], "MyClient")
+        self.assertEqual(kwargs["project_name"], "project")
+        self.assertEqual(kwargs["working_dir"], self.tmpdir)
+        self.assertEqual(kwargs["input_dir"], ctx.inputDir)
+        self.assertEqual(kwargs["output_dir"], ctx.outputDir)
+        self.assertEqual(kwargs["rules_config"], self.rules_file)
 
     def test_run_id_is_stored_in_db(self):
         ctx = context("client", "project", self.tmpdir, None, None, self.rules_file)
-        insert_call = self.mock_db.execute_query.call_args_list[1]
-        params = insert_call.args[1]
-        self.assertIn(ctx.runId, params)
+        kwargs = self.mock_repo.registerContext.call_args.kwargs
+        self.assertEqual(kwargs["run_id"], ctx.runId)
+        self.assertEqual(kwargs["id"], ctx.runId)
 
     def test_run_id_is_valid_uuid(self):
         import uuid
@@ -224,42 +214,27 @@ class TestContextRegisterInDb(unittest.TestCase):
         except ValueError:
             self.fail(f"runId '{ctx.runId}' is not a valid UUID")
 
-    def test_db_is_closed_after_operations(self):
-        context("client", "project", self.tmpdir, None, None, self.rules_file)
-        self.mock_db.close.assert_called_once()
-
-    def test_db_not_called_when_setup_fails(self):
+    def test_repository_not_called_when_setup_fails(self):
         with self.assertRaises(InvalidRulesFileError):
             context("client", "project", self.tmpdir, None, None, "/nonexistent/rules.yaml")
-        self.MockSQLiteConnector.assert_not_called()
+        self.mock_repo.registerContext.assert_not_called()
 
-    def test_db_connect_failure_raises(self):
-        self.mock_db.connect.side_effect = Exception("Connection refused")
+    def test_generic_repository_failure_raises_registration_error(self):
+        self.mock_repo.registerContext.side_effect = Exception("Connection refused")
         with self.assertRaises(ContextRegistrationError):
             context("client", "project", self.tmpdir, None, None, self.rules_file)
 
-    def test_create_table_failure_raises(self):
-        self.mock_db.execute_query.side_effect = Exception("Disk full")
-        with self.assertRaises(ContextRegistrationError):
-            context("client", "project", self.tmpdir, None, None, self.rules_file)
-
-    def test_insert_failure_raises(self):
-        self.mock_db.execute_query.side_effect = [[], Exception("Constraint violation")]
+    def test_registration_error_propagates_unwrapped(self):
+        self.mock_repo.registerContext.side_effect = ContextRegistrationError("duplicate id")
         with self.assertRaises(ContextRegistrationError):
             context("client", "project", self.tmpdir, None, None, self.rules_file)
 
     def test_context_json_not_written_when_db_fails(self):
-        self.mock_db.connect.side_effect = Exception("Connection refused")
+        self.mock_repo.registerContext.side_effect = Exception("Connection refused")
         with self.assertRaises(ContextRegistrationError):
             context("client", "project", self.tmpdir, None, None, self.rules_file)
         context_json = os.path.join(self.tmpdir, "output", "context.json")
         self.assertFalse(os.path.exists(context_json))
-
-    def test_db_closed_even_when_insert_fails(self):
-        self.mock_db.execute_query.side_effect = [[], Exception("Constraint violation")]
-        with self.assertRaises(ContextRegistrationError):
-            context("client", "project", self.tmpdir, None, None, self.rules_file)
-        self.mock_db.close.assert_called_once()
 
     def test_each_run_gets_unique_run_id(self):
         ctx1 = context("client", "project", self.tmpdir, None, None, self.rules_file)

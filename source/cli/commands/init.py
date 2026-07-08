@@ -6,8 +6,7 @@ import typer
 from source.helpers.secrets import Secrets
 from source.helpers.filemanager import fileManager
 from source.logger import configure_run
-from source.bootstrap.connectors.sqlite_connector import SQLiteConnector
-from source.helpers.db_path import getDatabasePath
+from source.helpers.metadata_repository import MetadataRepository
 
 
 @app.command()
@@ -37,7 +36,9 @@ def init(clientName: str = typer.Option(..., help="The name of the project owner
         typer.echo("Password is required to encrypt the environment configuration file")
         raise typer.Exit(code=1)
 
-    setupDbTables()
+    # The repository creates the metadata tables lazily on first use; doing it
+    # here keeps init's "set everything up" contract explicit.
+    MetadataRepository().ensureSchema()
 
     # Create the context first so the input directory exists before we move the
     # encrypted environment file into it.
@@ -50,17 +51,3 @@ def init(clientName: str = typer.Option(..., help="The name of the project owner
 
     configure_run(ctx.outputDir, ctx.runId)
     typer.echo(f"Project initialized for client '{clientName}' (run {ctx.runId}).")
-
-
-def setupDbTables():
-    """
-    Sets up the necessary database tables for the application.
-    """
-    db = SQLiteConnector(getDatabasePath())
-    db.connect()
-    try:
-        db.execute_query("CREATE TABLE IF NOT EXISTS processed_files (id TEXT PRIMARY KEY,run_id TEXT, client_name TEXT, file_path TEXT, sheet_name TEXT, extension TEXT, file_name TEXT, processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, status TEXT, error_code TEXT, error_msg TEXT, rowCount INTEGER, columnCount INTEGER, execution_time_s REAL)")
-        db.execute_query("CREATE TABLE IF NOT EXISTS processed_files_metadata (id TEXT PRIMARY KEY, run_id TEXT, client_name TEXT, file_path TEXT, sheet_name TEXT, extension TEXT, file_name TEXT, sheets TEXT, header TEXT, rowCount INTEGER, columnCount INTEGER)")
-        db.execute_query("CREATE TABLE IF NOT EXISTS errors (id TEXT PRIMARY KEY, run_id TEXT, client_name TEXT, error_code TEXT, error_msg TEXT, occurred_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-    finally:
-        db.close()

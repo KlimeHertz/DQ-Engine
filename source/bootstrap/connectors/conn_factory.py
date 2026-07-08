@@ -27,6 +27,8 @@ class connectorFactory:
         elif connector_type.lower() == "csv":
             return CSVLoader(params.get("file_path"))
         elif connector_type.lower() == "sqlite":
-            return SQLiteConnector(params.get("file_path"))
+            # sqlite sources are fully described by the "connection_uri"/"query"
+            # params handed to load(); the connector needs no constructor state.
+            return SQLiteConnector()
         else:
             raise UnsupportedConnectorError(f"Unsupported connector type: {connector_type}")

@@ -3,11 +3,12 @@ import shutil
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import yaml
 
-from source.helpers.errors import ConfigLoadError
-from source.bootstrap.config.config_manager import config_manager
+from source.helpers.errors import ConfigLoadError, ContextLoadError, ContextNotFoundError
+from source.bootstrap.config.config_manager import config_manager, contextLoader
 
 
 def make_rules_file(directory: str, content: dict = None) -> str:
@@ -78,6 +79,48 @@ class TestLoadRulesConfig(unittest.TestCase):
             manager.loadRulesConfig()
 
         self.assertEqual(cm.exception.error_code, "E033")
+
+
+def _ctx_row(project_name="proj", run_id="run-1"):
+    return {
+        "project_name": project_name, "working_dir": "/wd", "input_dir": "/wd/in",
+        "output_dir": "/wd/out", "rules_config": "/wd/rules.yaml", "run_id": run_id,
+    }
+
+
+class TestContextLoader(unittest.TestCase):
+    @patch("source.bootstrap.config.config_manager.MetadataRepository")
+    def test_builds_indexed_contexts_from_rows(self, mock_cls):
+        mock_cls.return_value.loadContexts.return_value = [
+            _ctx_row("alpha", "run-1"),
+            _ctx_row("beta", "run-2"),
+        ]
+        ctxs = contextLoader.loadContext("client")
+        self.assertEqual(set(ctxs.keys()), {0, 1})
+        self.assertEqual(ctxs[0].projectName, "alpha")
+        self.assertEqual(ctxs[1].projectName, "beta")
+        self.assertEqual(ctxs[1].runId, "run-2")
+
+    @patch("source.bootstrap.config.config_manager.MetadataRepository")
+    def test_loaded_contexts_do_not_touch_filesystem(self, mock_cls):
+        mock_cls.return_value.loadContexts.return_value = [_ctx_row()]
+        ctx = contextLoader.loadContext("client")[0]
+        self.assertEqual(ctx.workingDir, "/wd")
+        self.assertEqual(ctx.inputDir, "/wd/in")
+        self.assertEqual(ctx.outputDir, "/wd/out")
+        self.assertEqual(ctx.rulesConfig, "/wd/rules.yaml")
+
+    @patch("source.bootstrap.config.config_manager.MetadataRepository")
+    def test_no_rows_raises_context_not_found(self, mock_cls):
+        mock_cls.return_value.loadContexts.return_value = []
+        with self.assertRaises(ContextNotFoundError):
+            contextLoader.loadContext("nobody")
+
+    @patch("source.bootstrap.config.config_manager.MetadataRepository")
+    def test_generic_failure_raises_context_load_error(self, mock_cls):
+        mock_cls.return_value.loadContexts.side_effect = Exception("boom")
+        with self.assertRaises(ContextLoadError):
+            contextLoader.loadContext("client")
 
 
 if __name__ == "__main__":

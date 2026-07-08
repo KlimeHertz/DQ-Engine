@@ -21,15 +21,17 @@ class TestRenamedModules(unittest.TestCase):
         module = importlib.import_module("source.core.inference_engine.inference_engine")
         self.assertTrue(hasattr(module, "InferenceEngine"))
 
-    def test_persistence_module_importable(self):
-        module = importlib.import_module("source.helpers.persistence")
-        self.assertTrue(hasattr(module, "HistoryManager"))
+    def test_metadata_repository_module_importable(self):
+        module = importlib.import_module("source.helpers.metadata_repository")
+        self.assertTrue(hasattr(module, "MetadataRepository"))
 
     def test_old_typo_module_names_are_gone(self):
         for old_name in (
             "source.bootstrap.connectors.sqllite",
             "source.core.inference_engine.inferance_engine",
             "source.helpers.persistance",
+            # replaced by source.helpers.metadata_repository in the §3.4 split
+            "source.helpers.persistence",
         ):
             self.assertIsNone(
                 importlib.util.find_spec(old_name),
