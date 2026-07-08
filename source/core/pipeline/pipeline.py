@@ -1,0 +1,227 @@
+import os
+import time
+import uuid
+
+import polars as pl
+
+from source.bootstrap.config.config_manager import config_manager
+from source.bootstrap.connectors.conn_factory import connectorFactory
+from source.core.inference_engine import InferenceEngine
+from source.core.pipeline.types import AuditResult, ProfileResult
+from source.core.profiling_engine import profilingEngine
+from source.core.recommendation_engine import recommendationEngine
+from source.core.scoring_engine import scoringEngine
+from source.core.validation_engine.backends.polars_validator import polars_validator
+from source.core.validation_engine.registry import registry
+from source.helpers.errors import DQEngineError
+from source.helpers.filemanager import fileManager
+from source.helpers.metadata_repository import MetadataRepository, fileStatus
+from source.logger import get_logger
+from source.reporting.profiling_report_engine import profilingReportEngine
+from source.reporting.report_engine import reportEngine
+
+_logger = get_logger("pipeline")
+
+
+class AuditPipeline:
+    """
+    Core orchestrator of the audit flow (load -> profile -> infer -> validate ->
+    score -> recommend -> report) and of the profiling-only flow. CLI commands
+    are thin argument parsers around this class, so the same pipeline can be
+    driven headlessly (tests, schedulers, future APIs).
+
+    Every run is recorded in the metadata database (processed_files / errors),
+    which is what the `history` command reads.
+
+    @param repository : Optional MetadataRepository (injectable for tests).
+    """
+
+    def __init__(self, repository: MetadataRepository = None):
+        self._repository = repository or MetadataRepository()
+
+    @staticmethod
+    def loadInputConfig(ctx, config_file: str) -> dict:
+        """
+        Resolves and validates the input-data configuration file.
+        @param ctx : The execution context (provides the input directory).
+        @param config_file : Config path, absolute or relative to the input dir.
+        @return : The validated configuration dictionary.
+        """
+        config_path = fileManager.resolveConfigPath(config_file, ctx.inputDir)
+        return fileManager.validateJsonFile(config_path)
+
+    def run(self, ctx, input_config: dict) -> AuditResult:
+        """
+        Runs the full audit pipeline and writes the data quality report into
+        the context's output directory.
+        @param ctx : The execution context.
+        @param input_config : The validated input-data configuration.
+        @return : An AuditResult with the report path and every intermediate result.
+        @raise DQEngineError : Re-raised from any failing stage after the
+                               failure is recorded in the run history.
+        """
+        started = time.perf_counter()
+        data = None
+        try:
+            data = self.__loadData(input_config)
+
+            profile = profilingEngine().profileData(data)
+            inferred_schema = InferenceEngine(data).inferSchema(data)
+
+            rules = config_manager(ctx).loadRulesConfig()
+            validator = polars_validator(data)
+            registry(validator).registerRules(rules)
+            validation_results = validator.validate(rules)
+
+            score = scoringEngine().compileScore(
+                validation_results=validation_results,
+                profile=profile,
+                inferred_schema=inferred_schema,
+            )
+            recommendations = recommendationEngine().compileRecommendations(
+                score=score,
+                validation_results=validation_results,
+                profile=profile,
+                inferred_schema=inferred_schema,
+            )
+
+            dataset_name = self.__datasetName(ctx, input_config)
+            report_path = reportEngine().saveReport(
+                os.path.join(ctx.outputDir, f"data_quality_report_{ctx.runId}.html"),
+                score=score,
+                recommendations=recommendations,
+                profile=profile,
+                inferred_schema=inferred_schema,
+                dataset_name=dataset_name,
+            )
+
+            duration_s = time.perf_counter() - started
+            self.__recordRun(ctx, input_config, fileStatus.SUCCESS, data=data, duration_s=duration_s)
+
+            return AuditResult(
+                run_id=ctx.runId,
+                dataset_name=dataset_name,
+                report_path=report_path,
+                score=score,
+                recommendations=recommendations,
+                profile=profile,
+                inferred_schema=inferred_schema,
+                validation_results=validation_results,
+                row_count=data.height,
+                column_count=data.width,
+                duration_s=duration_s,
+            )
+        except DQEngineError as e:
+            self.__recordFailure(ctx, input_config, e, data=data,
+                                 duration_s=time.perf_counter() - started)
+            raise
+
+    def profile(self, ctx, input_config: dict) -> ProfileResult:
+        """
+        Runs the profiling-only pipeline and writes the profiling report into
+        the context's output directory.
+        @param ctx : The execution context.
+        @param input_config : The validated input-data configuration.
+        @return : A ProfileResult with the report path and the profile.
+        @raise DQEngineError : Re-raised from any failing stage after the
+                               failure is recorded in the run history.
+        """
+        started = time.perf_counter()
+        data = None
+        try:
+            data = self.__loadData(input_config)
+            profile = profilingEngine().profileData(data)
+
+            dataset_name = self.__datasetName(ctx, input_config)
+            report_path = profilingReportEngine().saveReport(
+                os.path.join(ctx.outputDir, f"data_profiling_report_{ctx.runId}.html"),
+                profile,
+                dataset_name=dataset_name,
+            )
+
+            duration_s = time.perf_counter() - started
+            self.__recordRun(ctx, input_config, fileStatus.SUCCESS, data=data, duration_s=duration_s)
+
+            return ProfileResult(
+                run_id=ctx.runId,
+                dataset_name=dataset_name,
+                report_path=report_path,
+                profile=profile,
+                row_count=data.height,
+                column_count=data.width,
+                duration_s=duration_s,
+            )
+        except DQEngineError as e:
+            self.__recordFailure(ctx, input_config, e, data=data,
+                                 duration_s=time.perf_counter() - started)
+            raise
+
+    # ------------------------------------------------------------------ private
+
+    def __loadData(self, input_config: dict) -> pl.DataFrame:
+        """
+        private
+        Loads the input data through the connector factory.
+        """
+        connector = connectorFactory.get_connector(input_config["type"], input_config)
+        return connector.load(input_config)
+
+    @staticmethod
+    def __datasetName(ctx, input_config: dict) -> str:
+        """
+        private
+        Derives a display name for the dataset: the input file's base name, or
+        the project name for non-file sources.
+        """
+        return os.path.basename(input_config.get("file_path") or "") or ctx.projectName
+
+    def __recordRun(self, ctx, input_config: dict, status: fileStatus, data=None,
+                    duration_s: float = None, error: DQEngineError = None) -> None:
+        """
+        private
+        Writes the run into the processed_files history. A failure while
+        recording must never mask the pipeline outcome, so it is logged at
+        WARNING and swallowed.
+        """
+        source_path = input_config.get("file_path") or input_config.get("connection_uri") or ""
+        file_name = os.path.basename(source_path) or None
+        extension = (os.path.splitext(file_name)[1].lstrip(".") or None) if file_name else None
+        try:
+            self._repository.logProcessedFile({
+                "id": str(uuid.uuid4()),
+                "run_id": ctx.runId,
+                "client_name": ctx.clientName,
+                "file_path": source_path or None,
+                "sheet_name": input_config.get("sheet_name"),
+                "extension": extension,
+                "file_name": file_name,
+                "status": status.value,
+                "error_code": error.error_code if error is not None else None,
+                "error_msg": str(error) if error is not None else None,
+                "rowCount": data.height if data is not None else None,
+                "columnCount": data.width if data is not None else None,
+                "execution_time_s": duration_s,
+            })
+        except Exception as e:
+            _logger.warning(f"Failed to record the run in the history database: {e}")
+
+    def __recordFailure(self, ctx, input_config: dict, error: DQEngineError,
+                        data=None, duration_s: float = None) -> None:
+        """
+        private
+        Records a failed run: one row in the errors table and one FAILURE row
+        in the processed_files table. Recording problems are logged and
+        swallowed — the original pipeline error is what surfaces.
+        """
+        try:
+            self._repository.logError({
+                "id": str(uuid.uuid4()),
+                "run_id": ctx.runId,
+                "client_name": ctx.clientName,
+                "error_code": error.error_code,
+                "error_msg": str(error),
+            })
+        except Exception as e:
+            _logger.warning(f"Failed to record the error in the history database: {e}")
+        self.__recordRun(ctx, input_config, fileStatus.FAILURE, data=data,
+                         duration_s=duration_s, error=error)

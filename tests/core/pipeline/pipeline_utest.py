@@ -1,0 +1,191 @@
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import polars as pl
+import yaml
+
+from source.core.pipeline import AuditPipeline, AuditResult, ProfileResult
+from source.helpers.errors import CSVReadError, ConfigLoadError
+
+
+def make_data():
+    return pl.DataFrame({
+        "age": [25, 30, None, 45],
+        "name": ["ada", "grace", "linus", None],
+    })
+
+
+class PipelineTestCase(unittest.TestCase):
+    """Base: a real context directory, a stub connector and a mock repository."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        rules_file = os.path.join(self.tmpdir, "rules.yaml")
+        with open(rules_file, "w") as f:
+            yaml.dump({"rules": [
+                {"rule_name": "not_null", "column_id": "age", "threshold": 0.5},
+                {"rule_name": "unique", "column_id": "name", "threshold": 0.5},
+            ]}, f)
+
+        self.ctx = SimpleNamespace(
+            runId="run-1",
+            clientName="client",
+            projectName="proj",
+            workingDir=self.tmpdir,
+            inputDir=self.tmpdir,
+            outputDir=self.tmpdir,
+            rulesConfig=rules_file,
+        )
+        self.input_config = {"type": "csv", "file_path": os.path.join(self.tmpdir, "data.csv")}
+
+        self.factory_patcher = patch("source.core.pipeline.pipeline.connectorFactory")
+        self.mock_factory = self.factory_patcher.start()
+        self.mock_factory.get_connector.return_value.load.return_value = make_data()
+
+        self.repository = MagicMock()
+        self.pipeline = AuditPipeline(repository=self.repository)
+
+    def tearDown(self):
+        self.factory_patcher.stop()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+
+class TestAuditRun(PipelineTestCase):
+    def test_returns_audit_result(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertIsInstance(result, AuditResult)
+        self.assertEqual(result.run_id, "run-1")
+        self.assertEqual(result.dataset_name, "data.csv")
+        self.assertEqual(result.row_count, 4)
+        self.assertEqual(result.column_count, 2)
+        self.assertGreaterEqual(result.duration_s, 0)
+
+    def test_report_is_written_to_output_dir(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertTrue(os.path.exists(result.report_path))
+        self.assertEqual(os.path.dirname(result.report_path), self.tmpdir)
+        self.assertIn("data_quality_report_run-1", os.path.basename(result.report_path))
+
+    def test_score_and_recommendations_are_populated(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertIsNotNone(result.score.overall_score)
+        self.assertIsNotNone(result.recommendations)
+        self.assertEqual(len(result.validation_results["expression_results"]), 2)
+
+    def test_successful_run_is_recorded(self):
+        self.pipeline.run(self.ctx, self.input_config)
+        self.repository.logProcessedFile.assert_called_once()
+        params = self.repository.logProcessedFile.call_args.args[0]
+        self.assertEqual(params["run_id"], "run-1")
+        self.assertEqual(params["client_name"], "client")
+        self.assertEqual(params["file_name"], "data.csv")
+        self.assertEqual(params["extension"], "csv")
+        self.assertEqual(params["status"], "SUCCESS")
+        self.assertIsNone(params["error_code"])
+        self.assertEqual(params["rowCount"], 4)
+        self.assertEqual(params["columnCount"], 2)
+        self.assertGreaterEqual(params["execution_time_s"], 0)
+        self.repository.logError.assert_not_called()
+
+    def test_connector_failure_is_recorded_and_reraised(self):
+        self.mock_factory.get_connector.return_value.load.side_effect = CSVReadError("bad file")
+        with self.assertRaises(CSVReadError):
+            self.pipeline.run(self.ctx, self.input_config)
+
+        self.repository.logError.assert_called_once()
+        error_params = self.repository.logError.call_args.args[0]
+        self.assertEqual(error_params["run_id"], "run-1")
+        self.assertEqual(error_params["error_code"], "E019")
+        self.assertIn("bad file", error_params["error_msg"])
+
+        self.repository.logProcessedFile.assert_called_once()
+        file_params = self.repository.logProcessedFile.call_args.args[0]
+        self.assertEqual(file_params["status"], "FAILURE")
+        self.assertEqual(file_params["error_code"], "E019")
+        self.assertIsNone(file_params["rowCount"])
+
+    def test_broken_repository_does_not_mask_success(self):
+        self.repository.logProcessedFile.side_effect = Exception("db unavailable")
+        with self.assertLogs("dq_engine.pipeline", level="WARNING"):
+            result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertIsInstance(result, AuditResult)
+        self.assertTrue(os.path.exists(result.report_path))
+
+    def test_broken_repository_does_not_mask_the_original_error(self):
+        self.mock_factory.get_connector.return_value.load.side_effect = CSVReadError("bad file")
+        self.repository.logError.side_effect = Exception("db unavailable")
+        self.repository.logProcessedFile.side_effect = Exception("db unavailable")
+        with self.assertLogs("dq_engine.pipeline", level="WARNING"):
+            with self.assertRaises(CSVReadError):
+                self.pipeline.run(self.ctx, self.input_config)
+
+    def test_missing_rules_file_fails_before_report(self):
+        self.ctx.rulesConfig = os.path.join(self.tmpdir, "nonexistent.yaml")
+        with self.assertRaises(ConfigLoadError):
+            self.pipeline.run(self.ctx, self.input_config)
+        self.assertFalse(os.path.exists(os.path.join(self.tmpdir, "data_quality_report_run-1.html")))
+
+    def test_dataset_name_falls_back_to_project_for_non_file_sources(self):
+        result = self.pipeline.run(self.ctx, {"type": "sqlite", "connection_uri": "sqlite://x", "query": "SELECT 1"})
+        self.assertEqual(result.dataset_name, "proj")
+
+
+class TestProfileRun(PipelineTestCase):
+    def test_returns_profile_result(self):
+        result = self.pipeline.profile(self.ctx, self.input_config)
+        self.assertIsInstance(result, ProfileResult)
+        self.assertEqual(result.run_id, "run-1")
+        self.assertEqual(result.row_count, 4)
+        self.assertEqual(result.column_count, 2)
+
+    def test_profiling_report_is_written(self):
+        result = self.pipeline.profile(self.ctx, self.input_config)
+        self.assertTrue(os.path.exists(result.report_path))
+        self.assertIn("data_profiling_report_run-1", os.path.basename(result.report_path))
+
+    def test_profile_never_touches_rules_config(self):
+        # profiling must not depend on the rules file at all
+        self.ctx.rulesConfig = os.path.join(self.tmpdir, "nonexistent.yaml")
+        result = self.pipeline.profile(self.ctx, self.input_config)
+        self.assertIsInstance(result, ProfileResult)
+
+    def test_successful_profile_is_recorded(self):
+        self.pipeline.profile(self.ctx, self.input_config)
+        self.repository.logProcessedFile.assert_called_once()
+        params = self.repository.logProcessedFile.call_args.args[0]
+        self.assertEqual(params["status"], "SUCCESS")
+
+    def test_profile_failure_is_recorded_and_reraised(self):
+        self.mock_factory.get_connector.return_value.load.side_effect = CSVReadError("bad file")
+        with self.assertRaises(CSVReadError):
+            self.pipeline.profile(self.ctx, self.input_config)
+        self.repository.logError.assert_called_once()
+
+
+class TestLoadInputConfig(PipelineTestCase):
+    def test_resolves_relative_name_against_input_dir(self):
+        config_path = os.path.join(self.tmpdir, "config.json")
+        with open(config_path, "w") as f:
+            json.dump({"type": "csv", "file_path": "data.csv"}, f)
+        config = AuditPipeline.loadInputConfig(self.ctx, "config.json")
+        self.assertEqual(config["type"], "csv")
+
+    def test_missing_config_raises(self):
+        with self.assertRaises(ConfigLoadError):
+            AuditPipeline.loadInputConfig(self.ctx, "nonexistent.json")
+
+
+class TestPipelineDefaults(unittest.TestCase):
+    def test_default_repository_is_created_when_not_injected(self):
+        with patch("source.core.pipeline.pipeline.MetadataRepository") as mock_cls:
+            AuditPipeline()
+            mock_cls.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
