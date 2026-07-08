@@ -5,6 +5,7 @@ from source.helpers.errors import DQEngineError, RecommendationError
 from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.scoring_engine.types import dataQualityScore
 from source.core.inference_engine.types import schemaFormats
+from source.core.validation_engine.rules import RULE_SPECS
 from source.core.recommendation_engine.types import (
     recommendation,
     recommendationReport,
@@ -21,28 +22,8 @@ class recommendationEngine:
     are not related to any specific column.
     """
 
-    RULE_FIXES = {
-        "not_null": "Investigate why values are missing at the source and impute defaults or enforce NOT NULL at ingestion.",
-        "regex": "Standardize the column format at the source or add a cleaning step before ingestion.",
-        "allowed_values": "Map unexpected values to the allowed domain or review the allowed values list.",
-        "range": "Clip or filter out-of-range values, or review the expected min/max bounds.",
-        "min_length": "Validate field lengths at the source; pad or reject values that are too short.",
-        "max_length": "Validate field lengths at the source; truncate or reject values that are too long.",
-        "parseable_date": "Normalize all date values to a single format before ingestion.",
-        "type_castable": "Clean the values that cannot be cast or store the column with the correct data type.",
-        "unique": "Deduplicate the data or review the ingestion pipeline for repeated loads.",
-        "unique_combination": "Deduplicate the combination of columns or review the ingestion pipeline for repeated loads.",
-        "duplicate_rate_below": "Deduplicate the data to bring the duplicate rate under the threshold.",
-        "schema_required_cols": "Add the missing required columns to the dataset or update the expected schema.",
-        "type_check": "Cast the column to the expected type at ingestion.",
-        "column_not_in_schema": "Remove or rename the unexpected column, or update the expected schema.",
-        "column_order_check": "Reorder the columns to match the expected schema.",
-        "cross_column_consistency": "Review the business rule linking the columns and fix the inconsistent records.",
-        "cross_table_consistency": "Review the reference table and fix the records that break the consistency rule.",
-        "data_freshness": "Check the pipeline schedule; the data is not refreshed often enough.",
-        "data_latency": "Reduce the ingestion delay; the data arrives too late.",
-        "custom_rule": "Review the custom rule failure and fix the offending records.",
-    }
+    # Derived from the single rule catalogue (validation_engine/rules.py).
+    RULE_FIXES = {name: spec.fix for name, spec in RULE_SPECS.items()}
 
     DIMENSION_FIXES = {
         "completeness": "Reduce missing values by fixing extraction gaps or adding default values.",

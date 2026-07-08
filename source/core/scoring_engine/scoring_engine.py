@@ -3,6 +3,7 @@ from typing import Optional
 
 from source.helpers.errors import DQEngineError, ScoringError
 from source.core.scoring_engine.types import ruleScore, dimensionScore, dataQualityScore
+from source.core.validation_engine.rules import RULE_SPECS
 
 
 class scoringEngine:
@@ -12,28 +13,8 @@ class scoringEngine:
     when available, the inference engine into a single dataQualityScore object.
     """
 
-    RULE_DIMENSIONS = {
-        "not_null": "completeness",
-        "regex": "validity",
-        "allowed_values": "validity",
-        "range": "validity",
-        "min_length": "validity",
-        "max_length": "validity",
-        "parseable_date": "validity",
-        "type_castable": "validity",
-        "unique": "uniqueness",
-        "unique_combination": "uniqueness",
-        "duplicate_rate_below": "uniqueness",
-        "schema_required_cols": "schema",
-        "type_check": "schema",
-        "column_not_in_schema": "schema",
-        "column_order_check": "schema",
-        "cross_column_consistency": "consistency",
-        "cross_table_consistency": "consistency",
-        "data_freshness": "timeliness",
-        "data_latency": "timeliness",
-        "custom_rule": "custom",
-    }
+    # Derived from the single rule catalogue (validation_engine/rules.py).
+    RULE_DIMENSIONS = {name: spec.dimension for name, spec in RULE_SPECS.items()}
 
     DEFAULT_DIMENSION_WEIGHTS = {
         "completeness": 0.20,

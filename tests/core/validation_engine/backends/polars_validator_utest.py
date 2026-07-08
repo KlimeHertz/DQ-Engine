@@ -3,6 +3,7 @@ import datetime
 import polars as pl
 from dataclasses import FrozenInstanceError
 from source.core.validation_engine.backends.polars_validator import polars_validator, RuleResult
+from source.core.validation_engine.rules import Rule, parseRules
 
 
 def eval_rule(data: pl.DataFrame, result: RuleResult) -> dict:
@@ -288,18 +289,21 @@ class TestValidate(unittest.TestCase):
         self.validator = polars_validator(self.df)
 
     def test_unknown_rule_raises_value_error(self):
+        # programmatically-built rules bypass parseRules, so validate() keeps
+        # its own guard against names missing from the catalogue
+        rogue = Rule(rule_id="x#0", name="not_a_real_rule", dimension="?", params={})
         with self.assertRaises(ValueError):
-            self.validator.validate([{"rule_name": "not_a_real_rule"}])
+            self.validator.validate([rogue])
 
     def test_single_rate_rule_in_expression_results(self):
         rules = [{"rule_name": "not_null", "column_id": "a", "threshold": 0.5}]
-        result = self.validator.validate(rules)
+        result = self.validator.validate(parseRules(rules))
         self.assertEqual(len(result["expression_results"]), 1)
         self.assertEqual(result["expression_results"][0]["rule_name"], "not_null")
 
     def test_scalar_rule_in_scalar_results(self):
         rules = [{"rule_name": "column_not_in_schema", "column_id": "z"}]
-        result = self.validator.validate(rules)
+        result = self.validator.validate(parseRules(rules))
         self.assertEqual(len(result["scalar_results"]), 1)
         self.assertEqual(result["scalar_results"][0]["rule_name"], "column_not_in_schema")
         self.assertTrue(result["scalar_results"][0]["result"])
@@ -314,7 +318,7 @@ class TestValidate(unittest.TestCase):
             {"rule_name": "not_null", "column_id": "a", "threshold": 0.5},
             {"rule_name": "unique", "column_id": "a", "threshold": 0.5},
         ]
-        result = self.validator.validate(rules)
+        result = self.validator.validate(parseRules(rules))
         self.assertEqual(len(result["expression_results"]), 2)
         rule_names = [r["rule_name"] for r in result["expression_results"]]
         self.assertEqual(rule_names, ["not_null", "unique"])
@@ -324,7 +328,7 @@ class TestValidate(unittest.TestCase):
             {"rule_name": "not_null", "column_id": "a", "threshold": 0.5},
             {"rule_name": "column_not_in_schema", "column_id": "z"},
         ]
-        result = self.validator.validate(rules)
+        result = self.validator.validate(parseRules(rules))
         self.assertEqual(len(result["expression_results"]), 1)
         self.assertEqual(len(result["scalar_results"]), 1)
 
@@ -342,7 +346,7 @@ class TestValidate(unittest.TestCase):
             {"rule_name": "not_null", "column_id": "a", "threshold": 0.5},
             {"rule_name": "not_null", "column_id": "b", "threshold": 0.5},
         ]
-        result = validator.validate(rules)
+        result = validator.validate(parseRules(rules))
         self.assertEqual(len(result["expression_results"]), 2)
         valid_counts = [r["valid_count"] for r in result["expression_results"]]
         self.assertEqual(valid_counts, [1, 2])
@@ -364,7 +368,7 @@ class TestColumnAttribution(unittest.TestCase):
 
     def test_expression_result_carries_column_id(self):
         rules = [{"rule_name": "not_null", "column_id": "a", "threshold": 0.5}]
-        result = self.validator.validate(rules)
+        result = self.validator.validate(parseRules(rules))
         self.assertEqual(result["expression_results"][0]["column_id"], "a")
 
     def test_same_rule_on_two_columns_is_distinguishable(self):
@@ -372,23 +376,23 @@ class TestColumnAttribution(unittest.TestCase):
             {"rule_name": "not_null", "column_id": "a", "threshold": 0.5},
             {"rule_name": "not_null", "column_id": "b", "threshold": 0.5},
         ]
-        result = self.validator.validate(rules)
+        result = self.validator.validate(parseRules(rules))
         columns = [r["column_id"] for r in result["expression_results"]]
         self.assertEqual(columns, ["a", "b"])
 
     def test_unique_combination_joins_column_ids(self):
         rules = [{"rule_name": "unique_combination", "column_ids": ["a", "b"], "threshold": 0.5}]
-        result = self.validator.validate(rules)
+        result = self.validator.validate(parseRules(rules))
         self.assertEqual(result["expression_results"][0]["column_id"], "a,b")
 
     def test_scalar_result_carries_column_id(self):
         rules = [{"rule_name": "column_not_in_schema", "column_id": "z"}]
-        result = self.validator.validate(rules)
+        result = self.validator.validate(parseRules(rules))
         self.assertEqual(result["scalar_results"][0]["column_id"], "z")
 
     def test_scalar_multi_column_rule_joins_column_ids(self):
         rules = [{"rule_name": "schema_required_cols", "column_ids": ["a", "b"]}]
-        result = self.validator.validate(rules)
+        result = self.validator.validate(parseRules(rules))
         self.assertEqual(result["scalar_results"][0]["column_id"], "a,b")
 
 

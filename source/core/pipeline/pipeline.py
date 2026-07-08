@@ -12,8 +12,7 @@ from source.core.profiling_engine import profilingEngine
 from source.core.recommendation_engine import recommendationEngine
 from source.core.scoring_engine import scoringEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
-from source.core.validation_engine.registry import registry
-from source.helpers.errors import DQEngineError
+from source.helpers.errors import DQEngineError, ValidationError
 from source.helpers.filemanager import fileManager
 from source.helpers.metadata_repository import MetadataRepository, fileStatus
 from source.logger import get_logger
@@ -76,7 +75,9 @@ class AuditPipeline:
 
             rules = config_manager(ctx).loadRulesConfig()
             validator = polars_validator(data)
-            registry(validator).registerRules(rules)
+            unsupported = [rule.name for rule in rules if not validator.supports(rule)]
+            if unsupported:
+                raise ValidationError(f"Rule(s) not supported by the validation backend: {unsupported}")
             validation_results = validator.validate(rules)
 
             score = scoringEngine().compileScore(

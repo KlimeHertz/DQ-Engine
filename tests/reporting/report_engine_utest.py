@@ -9,6 +9,7 @@ from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.recommendation_engine.recommendation_engine import recommendationEngine
 from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
+from source.core.validation_engine.rules import parseRules
 from source.helpers.errors import ReportGenerationError
 from source.reporting.report_engine import reportEngine
 
@@ -25,10 +26,10 @@ def compiled_results():
     df = sample_dataframe()
     profile = profilingEngine().profileData(df)
     inferred = InferenceEngine(df).inferSchema(df)
-    validation = polars_validator(df).validate([
+    validation = polars_validator(df).validate(parseRules([
         {"rule_name": "not_null", "column_id": "id", "threshold": 0.9},
         {"rule_name": "unique", "column_id": "id", "threshold": 0.9},
-    ])
+    ]))
     score = scoringEngine().compileScore(
         validation_results=validation,
         profile=profile,
@@ -154,10 +155,10 @@ class TestRuleSectionColumnAttribution(unittest.TestCase):
 
     def test_rule_table_has_a_column_header_and_the_column_name(self):
         df = pl.DataFrame({"id": [1, 2, None], "email": ["a@b.c", "d@e.f", None]})
-        validation = polars_validator(df).validate([
+        validation = polars_validator(df).validate(parseRules([
             {"rule_name": "not_null", "column_id": "id", "threshold": 0.9},
             {"rule_name": "not_null", "column_id": "email", "threshold": 0.9},
-        ])
+        ]))
         score = scoringEngine().compileScore(validation_results=validation)
         report = reportEngine().generateReport(score=score)
         self.assertIn("<th>Column</th>", report)

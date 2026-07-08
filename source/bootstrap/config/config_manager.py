@@ -2,6 +2,7 @@ from yaml import SafeLoader, load
 
 from source.helpers.metadata_repository import MetadataRepository
 from source.cli.context import context
+from source.core.validation_engine.rules import parseRules
 from source.helpers.errors import (
     ConfigLoadError,
     ContextLoadError,
@@ -17,18 +18,23 @@ class config_manager:
 
     def loadRulesConfig(self) -> list:
         """
-        Loads the .yaml config file from the input location contained in the context object and returns the rules object.
-        @return: list of rules
-        @raise ConfigLoadError : If the config file cannot be read or parsed.
+        Loads the .yaml config file from the input location contained in the
+        context object and returns the parsed Rule objects. Any problem with a
+        rule (unknown name, missing/unexpected parameters, unimplemented rule)
+        fails here — at load time — with a message naming the rule.
+        @return: list of parsed Rule objects
+        @raise ConfigLoadError : If the config file cannot be read or parsed,
+                                 or any rule is invalid.
         """
         try:
             with open(self._ctx.rulesConfig, "r") as f:
                 config = load(f, Loader=SafeLoader) or {}
                 self._config = config
 
-            rules = config.get("rules", [])
-            return rules
+            return parseRules(config.get("rules", []), source=self._ctx.rulesConfig)
 
+        except DQEngineError:
+            raise
         except Exception as e:
             raise ConfigLoadError(f"'{self._ctx.rulesConfig}': {e}") from e
 

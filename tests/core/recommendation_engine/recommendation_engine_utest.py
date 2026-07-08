@@ -5,6 +5,7 @@ from source.core.recommendation_engine.types import recommendation, recommendati
 from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
+from source.core.validation_engine.rules import parseRules
 from source.helpers.errors import RecommendationError
 
 
@@ -290,10 +291,10 @@ class TestCompileRecommendations(unittest.TestCase):
             "email": ["a@b.com", "bad", None, "c@d.com"],
         })
         validator = polars_validator(df)
-        validation = validator.validate([
+        validation = validator.validate(parseRules([
             {"rule_name": "not_null", "column_id": "email", "threshold": 0.9},
             {"rule_name": "unique", "column_id": "id", "threshold": 1.0},
-        ])
+        ]))
         profile = profilingEngine().profileData(df)
         score = self.scorer.compileScore(validation_results=validation, profile=profile)
         report = self.engine.compileRecommendations(

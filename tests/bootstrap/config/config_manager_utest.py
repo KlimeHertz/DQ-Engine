@@ -25,23 +25,52 @@ class TestLoadRulesConfig(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def test_returns_rules_section(self):
-        rules = [{"name": "rule1"}, {"name": "rule2"}]
+    def test_returns_parsed_rules(self):
+        rules = [
+            {"rule_name": "not_null", "column_id": "a", "threshold": 0.9},
+            {"rule_name": "unique", "column_id": "b", "threshold": 1.0},
+        ]
         rules_file = make_rules_file(self.tmpdir, {"rules": rules})
         manager = config_manager(SimpleNamespace(rulesConfig=rules_file))
 
         result = manager.loadRulesConfig()
 
-        self.assertEqual(result, rules)
+        self.assertEqual([rule.name for rule in result], ["not_null", "unique"])
+        self.assertEqual(result[0].params, {"column_id": "a", "threshold": 0.9})
+        self.assertEqual(result[0].rule_id, "not_null#0")
+        self.assertEqual(result[0].dimension, "completeness")
+        self.assertEqual(result[0].column_id, "a")
 
     def test_caches_result_on_instance(self):
-        rules = [{"name": "rule1"}]
+        rules = [{"rule_name": "not_null", "column_id": "a", "threshold": 0.9}]
         rules_file = make_rules_file(self.tmpdir, {"rules": rules})
         manager = config_manager(SimpleNamespace(rulesConfig=rules_file))
 
         manager.loadRulesConfig()
 
         self.assertEqual(manager._config, {"rules": rules})
+
+    def test_invalid_rule_fails_at_load_time(self):
+        # §1.6/§3.3: a bad rule fails when the config is loaded, not mid-audit
+        rules = [{"rule_name": "not_null", "column_id": "a"}]  # missing threshold
+        rules_file = make_rules_file(self.tmpdir, {"rules": rules})
+        manager = config_manager(SimpleNamespace(rulesConfig=rules_file))
+
+        with self.assertRaises(ConfigLoadError) as cm:
+            manager.loadRulesConfig()
+
+        self.assertIn("threshold", str(cm.exception))
+        self.assertIn(rules_file, str(cm.exception))
+
+    def test_unimplemented_rule_fails_at_load_time(self):
+        rules = [{"rule_name": "data_latency", "column_id": "a", "threshold": 0.9}]
+        rules_file = make_rules_file(self.tmpdir, {"rules": rules})
+        manager = config_manager(SimpleNamespace(rulesConfig=rules_file))
+
+        with self.assertRaises(ConfigLoadError) as cm:
+            manager.loadRulesConfig()
+
+        self.assertIn("not implemented", str(cm.exception))
 
     def test_missing_rules_section_returns_empty_list(self):
         rules_file = make_rules_file(self.tmpdir, {"other_key": "value"})

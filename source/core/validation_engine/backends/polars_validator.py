@@ -1,4 +1,5 @@
 from source.core.validation_engine.backends.avalidator import AValidator
+from source.core.validation_engine.rules import RULE_SPECS, Rule, columnIdOf
 import polars as pl
 from dataclasses import dataclass
 import datetime
@@ -80,46 +81,30 @@ class polars_validator(AValidator):
 
         return RuleResult(rule_name=rule_name, resultExpr=result_expr, column_id=column_id)
 
-    def validate(self, rules):
-        dispatch = {
-            "not_null": self.notNull,
-            "regex": self.regex,
-            "allowed_values": self.allowedValues,
-            "range": self.range,
-            "min_length": self.minLength,
-            "max_length": self.maxLength,
-            "parseable_date": self.parseableDate,
-            "type_castable": self.typeCastable,
-            "unique": self.unique,
-            "unique_combination": self.uniqueCombination,
-            "duplicate_rate_below": self.duplicateRateBelow,
-            "schema_required_cols": self.schemaRequiredCols,
-            "type_check": self.typeCheck,
-            "column_not_in_schema": self.columnNotInSchema,
-            "column_order_check": self.columnOrderCheck,
-            "cross_column_consistency": self.crossColumnConsistency,
-            "cross_table_consistency": self.crossTableConsistency,
-            "data_freshness": self.dataFreshness,
-            "data_latency": self.dataLatency,
-            "custom_rule": self.customRule,
-        }
+    def supports(self, rule: Rule) -> bool:
+        """
+        @param rule : A parsed Rule object.
+        @return : True when this backend can evaluate the rule.
+        """
+        spec = RULE_SPECS.get(rule.name)
+        return spec is not None and spec.implemented and hasattr(self, spec.method)
 
+    def validate(self, rules):
         expr_results = []
         scalar_results = []
 
         for rule in rules:
-            rule_name = rule["rule_name"]
-            if rule_name not in dispatch:
-                raise ValueError(f"Unknown rule '{rule_name}'.")
-            params = {k: v for k, v in rule.items() if k != "rule_name"}
-            result = dispatch[rule_name](**params)
+            spec = RULE_SPECS.get(rule.name)
+            if spec is None or not hasattr(self, spec.method):
+                raise ValueError(f"Unknown rule '{rule.name}'.")
+            result = getattr(self, spec.method)(**rule.params)
             if isinstance(result, RuleResult):
                 expr_results.append(result)
             else:
                 scalar_results.append({
-                    "rule_name": rule_name,
+                    "rule_name": rule.name,
                     "result": result,
-                    "column_id": self.__columnIdOf(params),
+                    "column_id": rule.column_id,
                 })
 
         evaluated = []
@@ -129,21 +114,6 @@ class polars_validator(AValidator):
             evaluated = [row[f"rule_{i}"] for i in range(len(expr_results))]
 
         return {"expression_results": evaluated, "scalar_results": scalar_results}
-
-    @staticmethod
-    def __columnIdOf(params: dict) -> str:
-        """
-        Extracts the column attribution from rule params: 'column_id' as-is, or
-        'column_ids' joined with commas for multi-column rules.
-        @param params : The rule parameters (without rule_name).
-        @return       : The column attribution, or None for table-level rules.
-        """
-        if params.get("column_id") is not None:
-            return str(params["column_id"])
-        column_ids = params.get("column_ids")
-        if isinstance(column_ids, (list, tuple)):
-            return ",".join(str(c) for c in column_ids)
-        return None
 
     def notNull(self, column_id, threshold):
         return self.applyRateRule("not_null", pl.col(column_id).is_not_null(), threshold, column_id)
@@ -187,7 +157,7 @@ class polars_validator(AValidator):
             "unique_combination",
             pl.struct(column_ids).is_unique(),
             threshold,
-            self.__columnIdOf({"column_ids": column_ids})
+            columnIdOf({"column_ids": column_ids})
         )
 
     def duplicateRateBelow(self, column_id, threshold):

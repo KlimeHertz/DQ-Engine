@@ -4,6 +4,7 @@ from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.scoring_engine.types import dataQualityScore
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
+from source.core.validation_engine.rules import parseRules
 from source.helpers.errors import ScoringError
 
 
@@ -117,10 +118,10 @@ class TestScoreValidation(unittest.TestCase):
     def test_scores_real_validator_output(self):
         df = pl.DataFrame({"id": [1, 2, 3, None], "name": ["a", "b", "b", "c"]})
         validator = polars_validator(df)
-        results = validator.validate([
+        results = validator.validate(parseRules([
             {"rule_name": "not_null", "column_id": "id", "threshold": 0.5},
             {"rule_name": "schema_required_cols", "column_ids": ["id", "name"]},
-        ])
+        ]))
         scored = self.engine.scoreValidation(results)
         self.assertEqual(len(scored["rule_scores"]), 2)
 
@@ -264,10 +265,10 @@ class TestCompileScore(unittest.TestCase):
     def test_full_pipeline_compilation(self):
         df = pl.DataFrame({"id": [1, 2, 3, 4], "name": ["a", "b", "c", None]})
         validator = polars_validator(df)
-        validation = validator.validate([
+        validation = validator.validate(parseRules([
             {"rule_name": "not_null", "column_id": "name", "threshold": 0.5},
             {"rule_name": "unique", "column_id": "id", "threshold": 1.0},
-        ])
+        ]))
         profile = profilingEngine().profileData(df)
         score = self.engine.compileScore(validation_results=validation, profile=profile)
         self.assertIsInstance(score, dataQualityScore)
@@ -305,10 +306,10 @@ class TestRuleScoreColumnAttribution(unittest.TestCase):
     def test_column_attribution_from_real_validator(self):
         df = pl.DataFrame({"id": [1, 2, None], "name": ["a", "b", "b"]})
         validator = polars_validator(df)
-        results = validator.validate([
+        results = validator.validate(parseRules([
             {"rule_name": "not_null", "column_id": "id", "threshold": 0.5},
             {"rule_name": "unique", "column_id": "name", "threshold": 0.5},
-        ])
+        ]))
         scored = self.engine.scoreValidation(results)
         columns = [rule.column_id for rule in scored["rule_scores"]]
         self.assertEqual(columns, ["id", "name"])
