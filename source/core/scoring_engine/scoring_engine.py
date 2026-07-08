@@ -137,7 +137,7 @@ class scoringEngine:
             column_scores = {}
             low_confidence_columns = []
             for col, info in inferred_schema.items():
-                confidence = float(info["confidence"])
+                confidence = float(info.confidence)
                 column_scores[col] = confidence * 100.0
                 if confidence < self.confidence_threshold:
                     low_confidence_columns.append(col)

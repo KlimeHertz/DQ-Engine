@@ -5,6 +5,7 @@ from source.core.scoring_engine.types import dataQualityScore
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
 from source.core.validation_engine.rules import parseRules
+from source.core.inference_engine.types import InferredColumn
 from source.helpers.errors import ScoringError
 
 
@@ -168,8 +169,8 @@ class TestScoreInference(unittest.TestCase):
     def setUp(self):
         self.engine = scoringEngine()
         self.schema = {
-            "id": {"type": "Int64", "confidence": 1.0, "comment": "", "total_count": 4, "valid_count": 4},
-            "mixed": {"type": "String", "confidence": 0.6, "comment": "", "total_count": 4, "valid_count": 4},
+            "id": InferredColumn(type="Int64", confidence=1.0, comment="", total_count=4, valid_count=4),
+            "mixed": InferredColumn(type="String", confidence=0.6, comment="", total_count=4, valid_count=4),
         }
 
     def test_score_is_mean_confidence_times_100(self):
@@ -202,7 +203,7 @@ class TestCompileScore(unittest.TestCase):
             "scalar_results": [{"rule_name": "type_check", "result": True}],
         }
         self.schema = {
-            "a": {"type": "Int64", "confidence": 1.0, "comment": "", "total_count": 4, "valid_count": 4},
+            "a": InferredColumn(type="Int64", confidence=1.0, comment="", total_count=4, valid_count=4),
         }
 
     def test_requires_at_least_one_result(self):

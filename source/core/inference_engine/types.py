@@ -1,4 +1,22 @@
+from dataclasses import dataclass
 from enum import Enum
+from typing import Optional
+
+
+@dataclass
+class InferredColumn:
+    """
+    Inference result for one column: the inferred polars type (as a string),
+    how confident the inference is, and the counts it was based on. Not frozen:
+    inferSemanticTypes sets semantic_type after the fact.
+    """
+    type: str
+    confidence: float
+    comment: str
+    total_count: int
+    valid_count: int
+    semantic_type: Optional[str] = None
+
 
 class schemaType(Enum):
     """

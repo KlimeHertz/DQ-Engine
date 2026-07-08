@@ -158,8 +158,8 @@ class recommendationEngine:
             column_recommendations = {}
             for col, info in inferred_schema.items():
                 recommendations = []
-                confidence = float(info["confidence"])
-                inferred_type = info["type"]
+                confidence = float(info.confidence)
+                inferred_type = info.type
 
                 if confidence < self.confidence_threshold:
                     recommendations.append(recommendation(
@@ -179,8 +179,8 @@ class recommendationEngine:
                         suggested_rule={"rule_name": "type_castable", "column_id": col, "data_type": inferred_type, "threshold": 0.9},
                     ))
 
-                total_count = int(info.get("total_count", 0))
-                valid_count = int(info.get("valid_count", total_count))
+                total_count = int(info.total_count or 0)
+                valid_count = int(info.valid_count if info.valid_count is not None else total_count)
                 if total_count > 0 and valid_count < total_count:
                     recommendations.append(recommendation(
                         message=f"Column '{col}' contains {total_count - valid_count} null-like placeholder values (e.g. 'n/a', 'none', '-'); normalize them to real nulls.",
@@ -190,7 +190,7 @@ class recommendationEngine:
                         column=col,
                     ))
 
-                semantic_type = info.get("semantic_type")
+                semantic_type = info.semantic_type
                 if semantic_type and semantic_type in schemaFormats:
                     recommendations.append(recommendation(
                         message=f"Column '{col}' looks like a {semantic_type}; enforce its format with a regex rule.",

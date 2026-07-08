@@ -273,13 +273,15 @@ class reportEngine:
         rows = []
         for col in sorted(columns, key=lambda c: column_scores.get(c, 101.0)):
             col_score = column_scores.get(col)
-            info = schema.get(col, {})
-            confidence = info.get("confidence")
+            info = schema.get(col)
+            confidence = info.confidence if info is not None else None
+            inferred_type = info.type if info is not None else None
+            semantic_type = info.semantic_type if info is not None else None
             flags = []
             if col in low_confidence:
                 flags.append(self.__badge("serious", "Low confidence"))
-            total = info.get("total_count")
-            valid = info.get("valid_count")
+            total = info.total_count if info is not None else None
+            valid = info.valid_count if info is not None else None
             if total and valid is not None and valid < total:
                 missing = total - valid
                 flags.append(self.__badge("warning", f"{missing} null-like value{'s' if missing > 1 else ''}"))
@@ -287,9 +289,9 @@ class reportEngine:
                 "<tr>"
                 f'<td class="name">{escape(str(col))}</td>'
                 f"<td>{self.__meter(col_score) if col_score is not None else '<span class=\"muted\">—</span>'}</td>"
-                f"<td>{escape(str(info.get('type'))) if info.get('type') else '<span class=\"muted\">—</span>'}</td>"
+                f"<td>{escape(str(inferred_type)) if inferred_type else '<span class=\"muted\">—</span>'}</td>"
                 f'<td class="num">{self.__fmt(confidence * 100) + "%" if confidence is not None else "—"}</td>'
-                f"<td>{escape(str(info.get('semantic_type'))) if info.get('semantic_type') else '<span class=\"muted\">—</span>'}</td>"
+                f"<td>{escape(str(semantic_type)) if semantic_type else '<span class=\"muted\">—</span>'}</td>"
                 f"<td>{' '.join(flags) if flags else '<span class=\"muted\">—</span>'}</td>"
                 "</tr>"
             )

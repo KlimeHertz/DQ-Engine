@@ -155,7 +155,7 @@ class TestInferenceWiring(PipelineTestCase):
 
     def test_semantic_type_is_inferred(self):
         result = self.pipeline.run(self.ctx, self.input_config)
-        self.assertEqual(result.inferred_schema["email"]["semantic_type"], "EMAIL")
+        self.assertEqual(result.inferred_schema["email"].semantic_type, "EMAIL")
 
     def test_constraints_are_populated(self):
         result = self.pipeline.run(self.ctx, self.input_config)

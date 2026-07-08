@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import polars as pl
 from source.core.inference_engine.inference_engine import InferenceEngine, inferedColumnType
+from source.core.inference_engine.types import InferredColumn
 from source.core.profiling_engine import profilingEngine
 from source.helpers.errors import DQEngineError, InferenceError
 
@@ -190,40 +191,22 @@ class TestInferSchema(unittest.TestCase):
         self.assertIn("a", result)
         self.assertIn("b", result)
 
-    def test_schema_entry_has_type_key(self):
+    def test_schema_entry_is_inferred_column(self):
         df = pl.DataFrame({"a": [1, 2, 3]})
         result = self.engine.inferSchema(df)
-        self.assertIn("type", result["a"])
-
-    def test_schema_entry_has_confidence_key(self):
-        df = pl.DataFrame({"a": [1, 2, 3]})
-        result = self.engine.inferSchema(df)
-        self.assertIn("confidence", result["a"])
-
-    def test_schema_entry_has_comment_key(self):
-        df = pl.DataFrame({"a": [1, 2, 3]})
-        result = self.engine.inferSchema(df)
-        self.assertIn("comment", result["a"])
-
-    def test_schema_entry_has_total_count_key(self):
-        df = pl.DataFrame({"a": [1, 2, 3]})
-        result = self.engine.inferSchema(df)
-        self.assertIn("total_count", result["a"])
-
-    def test_schema_entry_has_valid_count_key(self):
-        df = pl.DataFrame({"a": [1, 2, 3]})
-        result = self.engine.inferSchema(df)
-        self.assertIn("valid_count", result["a"])
+        self.assertIsInstance(result["a"], InferredColumn)
+        self.assertIsInstance(result["a"].comment, str)
+        self.assertIsNone(result["a"].semantic_type)
 
     def test_integer_column_type_in_schema(self):
         df = pl.DataFrame({"a": [1, 2, 3]})
         result = self.engine.inferSchema(df)
-        self.assertIn("Int64", result["a"]["type"])
+        self.assertIn("Int64", result["a"].type)
 
     def test_string_column_type_in_schema(self):
         df = pl.DataFrame({"a": ["hello", "world", "foo"]})
         result = self.engine.inferSchema(df)
-        self.assertIn("String", result["a"]["type"])
+        self.assertIn("String", result["a"].type)
 
     def test_empty_dataframe_raises(self):
         df = pl.DataFrame({"a": pl.Series([], dtype=pl.Int64)})
@@ -247,12 +230,12 @@ class TestInferSchema(unittest.TestCase):
     def test_total_count_matches_row_count(self):
         df = pl.DataFrame({"a": [1, 2, 3, 4, 5]})
         result = self.engine.inferSchema(df)
-        self.assertEqual(result["a"]["total_count"], 5)
+        self.assertEqual(result["a"].total_count, 5)
 
     def test_confidence_is_float(self):
         df = pl.DataFrame({"a": [1, 2, 3]})
         result = self.engine.inferSchema(df)
-        self.assertIsInstance(result["a"]["confidence"], float)
+        self.assertIsInstance(result["a"].confidence, float)
 
     def test_multiple_column_types_inferred_independently(self):
         df = pl.DataFrame({
@@ -261,9 +244,9 @@ class TestInferSchema(unittest.TestCase):
             "strs": ["hello", "world", "foo"],
         })
         result = self.engine.inferSchema(df)
-        self.assertIn("Int64", result["ints"]["type"])
-        self.assertIn("Float64", result["floats"]["type"])
-        self.assertIn("String", result["strs"]["type"])
+        self.assertIn("Int64", result["ints"].type)
+        self.assertIn("Float64", result["floats"].type)
+        self.assertIn("String", result["strs"].type)
 
 
 class TestInferSchemaDoesNotProfile(unittest.TestCase):
@@ -296,17 +279,17 @@ class TestInferSchemaUsesSampling(unittest.TestCase):
     def test_large_dataset_is_inferred_on_a_1000_row_sample(self):
         df = pl.DataFrame({"a": list(range(5000))})
         result = InferenceEngine(df).inferSchema(df)
-        self.assertEqual(result["a"]["total_count"], 1000)
+        self.assertEqual(result["a"].total_count, 1000)
 
     def test_small_dataset_is_inferred_in_full(self):
         df = pl.DataFrame({"a": list(range(50))})
         result = InferenceEngine(df).inferSchema(df)
-        self.assertEqual(result["a"]["total_count"], 50)
+        self.assertEqual(result["a"].total_count, 50)
 
     def test_sampled_inference_still_finds_the_type(self):
         df = pl.DataFrame({"a": [str(i) for i in range(5000)]})
         result = InferenceEngine(df).inferSchema(df)
-        self.assertIn("Int64", result["a"]["type"])
+        self.assertIn("Int64", result["a"].type)
 
 
 class TestInferConstraintsReusesProfile(unittest.TestCase):
@@ -347,8 +330,8 @@ class TestInferSemanticTypesUsesSampling(unittest.TestCase):
     def test_scans_run_on_a_sample_of_large_data(self):
         df = pl.DataFrame({"email": [f"user{i}@example.com" for i in range(5000)]})
         engine = InferenceEngine(df)
-        schema = {"email": {"type": "String", "confidence": 1.0, "comment": "",
-                            "total_count": 1000, "valid_count": 1000}}
+        schema = {"email": InferredColumn(type="String", confidence=1.0, comment="",
+                                          total_count=1000, valid_count=1000)}
         with patch.object(pl.DataFrame, "sample", wraps=df.sample) as mock_sample:
             engine.inferSemanticTypes(df, schema)
         mock_sample.assert_called()
@@ -358,14 +341,14 @@ class TestInferSemanticTypesUsesSampling(unittest.TestCase):
         engine = InferenceEngine(df)
         schema = engine.inferSchema(df)
         result = engine.inferSemanticTypes(df, schema)
-        self.assertEqual(result["email"]["semantic_type"], "EMAIL")
+        self.assertEqual(result["email"].semantic_type, "EMAIL")
 
     def test_numeric_column_gets_no_semantic_type(self):
         df = pl.DataFrame({"n": [1, 2, 3]})
         engine = InferenceEngine(df)
         schema = engine.inferSchema(df)
         result = engine.inferSemanticTypes(df, schema)
-        self.assertNotIn("semantic_type", result["n"])
+        self.assertIsNone(result["n"].semantic_type)
 
 
 class TestCandidateOrderIsDocumentedBehavior(unittest.TestCase):
@@ -377,7 +360,7 @@ class TestCandidateOrderIsDocumentedBehavior(unittest.TestCase):
     def test_zero_one_strings_infer_as_int64_not_boolean(self):
         df = pl.DataFrame({"a": ["1", "0", "1", "0", "1"]})
         result = InferenceEngine(df).inferSchema(df)
-        self.assertIn("Int64", result["a"]["type"])
+        self.assertIn("Int64", result["a"].type)
 
 
 if __name__ == "__main__":

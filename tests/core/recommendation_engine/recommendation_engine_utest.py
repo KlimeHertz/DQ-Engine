@@ -6,6 +6,7 @@ from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
 from source.core.validation_engine.rules import parseRules
+from source.core.inference_engine.types import InferredColumn
 from source.helpers.errors import RecommendationError
 
 
@@ -126,29 +127,29 @@ class TestRecommendFromInference(unittest.TestCase):
         self.engine = recommendationEngine()
 
     def test_low_confidence_column_flagged(self):
-        schema = {"a": {"type": "Int64", "confidence": 0.6, "comment": "", "total_count": 10, "valid_count": 10}}
+        schema = {"a": InferredColumn(type="Int64", confidence=0.6, comment="", total_count=10, valid_count=10)}
         recommendations = self.engine.recommendFromInference(schema)
         self.assertIn("mixed content", recommendations["a"][0].message)
         self.assertEqual(recommendations["a"][0].severity, "HIGH")
 
     def test_castable_column_suggests_type_castable_rule(self):
-        schema = {"a": {"type": "Int64", "confidence": 1.0, "comment": "", "total_count": 10, "valid_count": 10}}
+        schema = {"a": InferredColumn(type="Int64", confidence=1.0, comment="", total_count=10, valid_count=10)}
         recommendations = self.engine.recommendFromInference(schema)
         rec = recommendations["a"][0]
         self.assertEqual(rec.suggested_rule["rule_name"], "type_castable")
         self.assertEqual(rec.suggested_rule["data_type"], "Int64")
 
     def test_confident_string_column_produces_no_type_recommendation(self):
-        schema = {"a": {"type": "String", "confidence": 1.0, "comment": "", "total_count": 10, "valid_count": 10}}
+        schema = {"a": InferredColumn(type="String", confidence=1.0, comment="", total_count=10, valid_count=10)}
         self.assertEqual(self.engine.recommendFromInference(schema), {})
 
     def test_null_like_placeholders_flagged(self):
-        schema = {"a": {"type": "String", "confidence": 1.0, "comment": "", "total_count": 10, "valid_count": 7}}
+        schema = {"a": InferredColumn(type="String", confidence=1.0, comment="", total_count=10, valid_count=7)}
         recommendations = self.engine.recommendFromInference(schema)
         self.assertIn("null-like placeholder", recommendations["a"][0].message)
 
     def test_semantic_type_suggests_regex_rule(self):
-        schema = {"a": {"type": "String", "confidence": 1.0, "comment": "", "total_count": 10, "valid_count": 10, "semantic_type": "EMAIL"}}
+        schema = {"a": InferredColumn(type="String", confidence=1.0, comment="", total_count=10, valid_count=10, semantic_type="EMAIL")}
         recommendations = self.engine.recommendFromInference(schema)
         rec = recommendations["a"][0]
         self.assertIn("EMAIL", rec.message)
@@ -185,7 +186,7 @@ class TestRecommendFromScore(unittest.TestCase):
         self.assertIn("uniqueness", dimensions)
 
     def test_weak_column_produces_column_recommendation(self):
-        schema = {"a": {"type": "String", "confidence": 0.4, "comment": "", "total_count": 10, "valid_count": 10}}
+        schema = {"a": InferredColumn(type="String", confidence=0.4, comment="", total_count=10, valid_count=10)}
         score = self.scorer.compileScore(inferred_schema=schema)
         recommendations = self.engine.recommendFromScore(score)
         self.assertIn("a", recommendations["column_recommendations"])
@@ -235,8 +236,8 @@ class TestCompileRecommendations(unittest.TestCase):
         df = pl.DataFrame({"a": ["x", "y", None, None], "b": ["1", "2", "3", "4"]})
         profile = profilingEngine().profileData(df)
         schema = {
-            "a": {"type": "String", "confidence": 1.0, "comment": "", "total_count": 4, "valid_count": 4},
-            "b": {"type": "Int64", "confidence": 1.0, "comment": "", "total_count": 4, "valid_count": 4},
+            "a": InferredColumn(type="String", confidence=1.0, comment="", total_count=4, valid_count=4),
+            "b": InferredColumn(type="Int64", confidence=1.0, comment="", total_count=4, valid_count=4),
         }
         report = self.engine.compileRecommendations(profile=profile, inferred_schema=schema)
         self.assertIn("a", report.column_recommendations)

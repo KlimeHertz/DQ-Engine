@@ -2,7 +2,7 @@ from typing import NamedTuple, Tuple
 import polars as pl
 from source.helpers.errors import DQEngineError, InferenceError
 from source.core.profiling_engine import profilingEngine
-from source.core.inference_engine.types import  schemaConstraint, schemaFormats
+from source.core.inference_engine.types import InferredColumn, schemaConstraint, schemaFormats
 
 class inferedColumnType(NamedTuple):
     """
@@ -51,7 +51,7 @@ class InferenceEngine:
         (1000 rows) before inference, so total_count/valid_count refer to the
         sampled rows.
         @param data : The data to infer the schema from.
-        @return : A dictionary containing the inferred schema.
+        @return : A dictionary mapping each column to its InferredColumn.
         @raise InferenceError : If the data is empty or the schema inference fails.
         """
 
@@ -65,13 +65,13 @@ class InferenceEngine:
             for column in sample.columns:
                 column_inference = self.__inferColumn(sample, column)
 
-                schema[column] = {
-                    "type": str(column_inference.type),
-                    "confidence": column_inference.confidence,
-                    "comment": column_inference.comment,
-                    "total_count": column_inference.total_count,
-                    "valid_count": column_inference.valid_count
-                }
+                schema[column] = InferredColumn(
+                    type=str(column_inference.type),
+                    confidence=column_inference.confidence,
+                    comment=column_inference.comment,
+                    total_count=column_inference.total_count,
+                    valid_count=column_inference.valid_count,
+                )
 
             return schema
         except DQEngineError:
@@ -93,7 +93,7 @@ class InferenceEngine:
             data = self.__sampleData(data)
             for column in data.columns:
                 # Semantic types only make sense for text columns.
-                if inferedSchema[column]["type"] not in ["String"]:
+                if inferedSchema[column].type not in ["String"]:
                     continue
 
                 col_series = data[column].cast(pl.String, strict=False).str.strip_chars()
@@ -110,7 +110,7 @@ class InferenceEngine:
 
                 best_type = max(accuracies, key=accuracies.get)
                 if accuracies[best_type] >= self.threshold:
-                    inferedSchema[column]["semantic_type"] = best_type
+                    inferedSchema[column].semantic_type = best_type
 
             return inferedSchema
         except DQEngineError:
@@ -143,21 +143,21 @@ class InferenceEngine:
                     pl.col(column).null_count().alias(f"{column}_null_count"),
                     pl.col(column).n_unique().alias(f"{column}_unique_count"),
                 ])
-                if inferedSchema[column]["type"] in ["String"]:
+                if inferedSchema[column].type in ["String"]:
                     c = pl.col(column).cast(pl.String, strict=False).str.strip_chars()
                     expressions.extend([
                         c.str.len_bytes().min().alias(f"{column}_min_length"),
                         c.str.len_bytes().max().alias(f"{column}_max_length"),
                         (c == "").sum().alias(f"{column}_empty_count")
                     ])
-                if inferedSchema[column]["type"] in ["Date", "Datetime"]:
+                if inferedSchema[column].type in ["Date", "Datetime"]:
                     c = pl.col(column).cast(pl.String, strict=False).str.strip_chars().str.to_datetime(strict=False)
                     expressions.extend([
                         c.min().alias(f"{column}_min_value"),
                         c.max().alias(f"{column}_max_value"),
                         c.is_null().sum().alias(f"{column}_empty_count")
                     ])
-                if inferedSchema[column]["type"] in ["Int64", "Float64"]:
+                if inferedSchema[column].type in ["Int64", "Float64"]:
                     expressions.extend([
                         pl.col(column).min().alias(f"{column}_min_value"),
                         pl.col(column).max().alias(f"{column}_max_value"),
@@ -170,7 +170,7 @@ class InferenceEngine:
             constraints = {col: [] for col in data.columns}
 
             for col in data.columns:
-                col_type = inferedSchema[col]["type"]
+                col_type = inferedSchema[col].type
                 if col_type in ["String"]:
                     if (rowCount - statistics[f"{col}_empty_count"]) / rowCount > threshold:
                         constraints[col].append(schemaConstraint.NOT_NULL.value)
@@ -216,11 +216,11 @@ class InferenceEngine:
                 column_profile = profile.columns.get(column)
                 if column_profile is None:
                     continue
-                if column_schema["type"] in ["String"]:
+                if column_schema.type in ["String"]:
                     column_profile.min_length = statistics.get(f"{column}_min_length")
                     column_profile.max_length = statistics.get(f"{column}_max_length")
                     column_profile.empty_count = statistics.get(f"{column}_empty_count")
-                if column_schema["type"] in ["Date", "Datetime", "Int64", "Float64"]:
+                if column_schema.type in ["Date", "Datetime", "Int64", "Float64"]:
                     column_profile.min_value = statistics.get(f"{column}_min_value")
                     column_profile.max_value = statistics.get(f"{column}_max_value")
             return profile
