@@ -1,8 +1,8 @@
 from typing import Union
 
-from source.bootstrap.connectors.csv import CSVLoader
+from source.bootstrap.connectors.csv_connector import CSVLoader
 from source.bootstrap.connectors.excel import ExcelLoader
-from source.bootstrap.connectors.sqllite import SQLiteConnector
+from source.bootstrap.connectors.sqlite_connector import SQLiteConnector
 from source.bootstrap.connectors.aconnector import abstractConnector
 from source.helpers.errors import UnsupportedConnectorError
 

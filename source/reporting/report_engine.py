@@ -234,9 +234,11 @@ class reportEngine:
         for rule in ordered:
             status = ('good', "Pass") if rule.passed else ('critical', "Fail")
             threshold = f"{self.__fmt(rule.threshold * 100)}%" if rule.threshold is not None else "—"
+            column = escape(rule.column_id) if getattr(rule, "column_id", None) else '<span class="muted">—</span>'
             rows.append(
                 "<tr>"
                 f'<td class="name"><code>{escape(rule.rule_name)}</code></td>'
+                f"<td>{column}</td>"
                 f"<td>{escape(rule.dimension)}</td>"
                 f"<td>{self.__badge(status[0], status[1])}</td>"
                 f'<td class="num">{self.__fmt(rule.score)}</td>'
@@ -247,7 +249,7 @@ class reportEngine:
             )
 
         table = self.__table(
-            ["Rule", "Dimension", "Status", ('num', "Score"), ('num', "Valid"), ('num', "Invalid"), ('num', "Threshold")],
+            ["Rule", "Column", "Dimension", "Status", ('num', "Score"), ('num', "Valid"), ('num', "Invalid"), ('num', "Threshold")],
             rows,
         )
         return self.__card("Rule results", table, count=len(rows))

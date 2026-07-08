@@ -1,5 +1,4 @@
 import unittest
-from unittest.mock import patch
 
 from source.helpers.errors import (
     CSVReadError,
@@ -69,46 +68,38 @@ class TestDQEngineErrorDisplay(unittest.TestCase):
         self.assertIn("E019", repr(CSVReadError()))
 
 
-class TestDQEngineErrorLogger(unittest.TestCase):
-    @patch("source.helpers.errors._logger")
-    def test_warning_severity_calls_logger_warning(self, mock_logger):
-        _WarningError()
-        mock_logger.warning.assert_called_once()
+class TestDQEngineErrorHasNoLoggingSideEffect(unittest.TestCase):
+    """
+    Guards §2.6: constructing an exception must not log. Errors are logged once
+    at the boundary that handles them (cli_guard), so a caught-and-handled or
+    retried error never produces a false-alarm log line.
+    """
 
-    @patch("source.helpers.errors._logger")
-    def test_error_severity_calls_logger_error(self, mock_logger):
-        CSVReadError()
-        mock_logger.error.assert_called_once()
+    def test_constructing_error_does_not_log(self):
+        with self.assertNoLogs("dq_engine", level="DEBUG"):
+            CSVReadError("some detail")
 
-    @patch("source.helpers.errors._logger")
-    def test_critical_severity_calls_logger_critical(self, mock_logger):
-        _CriticalError()
-        mock_logger.critical.assert_called_once()
+    def test_constructing_warning_severity_does_not_log(self):
+        with self.assertNoLogs("dq_engine", level="DEBUG"):
+            _WarningError()
 
-    @patch("source.helpers.errors._logger")
-    def test_log_message_contains_error_code(self, mock_logger):
-        CSVReadError()
-        log_msg = mock_logger.error.call_args.args[0]
-        self.assertIn("E019", log_msg)
+    def test_constructing_critical_severity_does_not_log(self):
+        with self.assertNoLogs("dq_engine", level="DEBUG"):
+            _CriticalError()
 
-    @patch("source.helpers.errors._logger")
-    def test_log_message_contains_details_when_provided(self, mock_logger):
-        CSVReadError("important detail")
-        log_msg = mock_logger.error.call_args.args[0]
-        self.assertIn("important detail", log_msg)
+    def test_wrapping_another_exception_does_not_log(self):
+        with self.assertNoLogs("dq_engine", level="DEBUG"):
+            try:
+                raise ValueError("original failure")
+            except ValueError:
+                CSVReadError("wrapped")
 
-    @patch("source.helpers.errors._logger")
-    def test_no_traceback_outside_except_block(self, mock_logger):
-        CSVReadError()
-        self.assertFalse(mock_logger.error.call_args.kwargs.get("exc_info"))
-
-    @patch("source.helpers.errors._logger")
-    def test_traceback_attached_when_wrapping_an_exception(self, mock_logger):
-        try:
-            raise ValueError("original failure")
-        except ValueError:
-            CSVReadError("wrapped")
-        self.assertTrue(mock_logger.error.call_args.kwargs.get("exc_info"))
+    def test_raising_and_handling_does_not_log(self):
+        with self.assertNoLogs("dq_engine", level="DEBUG"):
+            try:
+                raise ProfilingError("handled internally")
+            except ProfilingError:
+                pass  # handled: no user-visible failure, so no log expected
 
 
 if __name__ == "__main__":

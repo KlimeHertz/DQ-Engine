@@ -238,16 +238,17 @@ class TestUnimplementedStubs(unittest.TestCase):
         self.df = pl.DataFrame({"a": [1], "b": [2]})
         self.validator = polars_validator(self.df)
 
-    def test_cross_column_consistency_returns_none(self):
-        result = self.validator.crossColumnConsistency(["a", "b"], 0.5, pl.col("a") == pl.col("b"))
-        self.assertIsNone(result)
+    def test_cross_column_consistency_raises(self):
+        with self.assertRaises(NotImplementedError):
+            self.validator.crossColumnConsistency(["a", "b"], 0.5, pl.col("a") == pl.col("b"))
 
-    def test_cross_table_consistency_returns_none(self):
-        result = self.validator.crossTableConsistency("other_table", "a", 0.5, pl.col("a"))
-        self.assertIsNone(result)
+    def test_cross_table_consistency_raises(self):
+        with self.assertRaises(NotImplementedError):
+            self.validator.crossTableConsistency("other_table", "a", 0.5, pl.col("a"))
 
-    def test_data_latency_returns_none(self):
-        self.assertIsNone(self.validator.dataLatency("a", 5))
+    def test_data_latency_raises(self):
+        with self.assertRaises(NotImplementedError):
+            self.validator.dataLatency("a", 5)
 
 
 class TestDataFreshness(unittest.TestCase):
@@ -345,6 +346,50 @@ class TestValidate(unittest.TestCase):
         self.assertEqual(len(result["expression_results"]), 2)
         valid_counts = [r["valid_count"] for r in result["expression_results"]]
         self.assertEqual(valid_counts, [1, 2])
+
+
+class TestColumnAttribution(unittest.TestCase):
+    """
+    Guards §2.1: validation results carry the column they were evaluated on,
+    so the same rule type on different columns is distinguishable downstream.
+    """
+
+    def setUp(self):
+        self.df = pl.DataFrame({"a": [1, None], "b": [1, 2]})
+        self.validator = polars_validator(self.df)
+
+    def test_rule_result_carries_column_id(self):
+        result = self.validator.notNull("a", 0.5)
+        self.assertEqual(result.column_id, "a")
+
+    def test_expression_result_carries_column_id(self):
+        rules = [{"rule_name": "not_null", "column_id": "a", "threshold": 0.5}]
+        result = self.validator.validate(rules)
+        self.assertEqual(result["expression_results"][0]["column_id"], "a")
+
+    def test_same_rule_on_two_columns_is_distinguishable(self):
+        rules = [
+            {"rule_name": "not_null", "column_id": "a", "threshold": 0.5},
+            {"rule_name": "not_null", "column_id": "b", "threshold": 0.5},
+        ]
+        result = self.validator.validate(rules)
+        columns = [r["column_id"] for r in result["expression_results"]]
+        self.assertEqual(columns, ["a", "b"])
+
+    def test_unique_combination_joins_column_ids(self):
+        rules = [{"rule_name": "unique_combination", "column_ids": ["a", "b"], "threshold": 0.5}]
+        result = self.validator.validate(rules)
+        self.assertEqual(result["expression_results"][0]["column_id"], "a,b")
+
+    def test_scalar_result_carries_column_id(self):
+        rules = [{"rule_name": "column_not_in_schema", "column_id": "z"}]
+        result = self.validator.validate(rules)
+        self.assertEqual(result["scalar_results"][0]["column_id"], "z")
+
+    def test_scalar_multi_column_rule_joins_column_ids(self):
+        rules = [{"rule_name": "schema_required_cols", "column_ids": ["a", "b"]}]
+        result = self.validator.validate(rules)
+        self.assertEqual(result["scalar_results"][0]["column_id"], "a,b")
 
 
 if __name__ == "__main__":

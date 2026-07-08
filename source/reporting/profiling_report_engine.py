@@ -135,7 +135,7 @@ class profilingReportEngine:
             completeness = (cells - total_nulls) / cells * 100 if cells else None
 
         duplicates = None
-        unique_rows = self.__asFloat(self.__value(profile, columns[0], "unique_count"))
+        unique_rows = self.__asFloat(self.__value(profile, columns[0], "unique_row_count"))
         if rows is not None and unique_rows is not None:
             duplicates = rows - unique_rows
 

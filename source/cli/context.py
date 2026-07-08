@@ -5,22 +5,19 @@ import uuid
 from yaml import SafeLoader, load
 
 from source.bootstrap.connectors import SQLiteConnector
+from source.helpers.db_path import getDatabasePath
 from source.helpers.errors import (
-    ContextLoadError,
     ContextRegistrationError,
     DQEngineError,
     InputDirCreationError,
     InvalidRulesFileError,
     OutputDirCreationError,
-    QueryExecutionError,
-    RecordNotFoundError,
     WorkingDirCreationError,
 )
-from source.logger import configure_run, get_logger
+from source.logger import get_logger
 
 _logger = get_logger("context")
 
-_DB_COLUMNS = ("id", "clientName", "projectName", "workingDir", "inputDir", "outputDir", "rulesConfig", "runId")
 
 class context:
     """
@@ -104,7 +101,7 @@ class context:
         @return : True if the registration succeeded.
         @raise ContextRegistrationError : If the registration fails.
         """
-        db = SQLiteConnector("DQEngine.db")
+        db = SQLiteConnector(getDatabasePath())
         try:
             db.connect()
             db.execute_query(
@@ -124,64 +121,6 @@ class context:
             raise ContextRegistrationError(str(e)) from e
         finally:
             db.close()
-
-    @classmethod
-    def getContextByClientName(cls, clientName: str) -> list[dict]:
-        """
-        class method
-        Retrieves all stored contexts for a given client from the database.
-        @param clientName : The client name to look up.
-        @return : List of context dicts (keys: id, clientName, projectName, workingDir, inputDir,
-                  outputDir, rulesConfig, runId).
-        @raise RecordNotFoundError : If no context exists for the client.
-        @raise QueryExecutionError : If the lookup fails.
-        """
-        db = SQLiteConnector("DQEngine.db")
-        try:
-            db.connect()
-            rows = db.execute_query(
-                "SELECT * FROM context WHERE client_name = ?",
-                (clientName,)
-            )
-            if not rows:
-                raise RecordNotFoundError(f"No context found for client: {clientName}")
-            return [dict(zip(_DB_COLUMNS, row)) for row in rows]
-        except DQEngineError:
-            raise
-        except Exception as e:
-            raise QueryExecutionError(str(e)) from e
-        finally:
-            db.close()
-
-    @classmethod
-    def load(cls, ctx_dict: dict) -> "context":
-        """
-        class method
-        Configures the run logger from a context dict returned by getContextByClientName.
-        Call this after the user has selected the desired context by index.
-
-        @param ctx_dict : A context dict as returned by getContextByClientName.
-        @return         : A context object.
-        @raise ContextLoadError : If the context cannot be rebuilt from the dict.
-        """
-        try:
-            configure_run(ctx_dict["outputDir"], ctx_dict["runId"])
-
-            return context(
-                clientName=ctx_dict["clientName"],
-                projectName=ctx_dict["projectName"],
-                workingDir=ctx_dict["workingDir"],
-                inputDir=ctx_dict["inputDir"],
-                outputDir=ctx_dict["outputDir"],
-                rulesConfig=ctx_dict["rulesConfig"],
-                loaded=True,
-                runId=ctx_dict["runId"],
-            )
-
-        except DQEngineError:
-            raise
-        except Exception as e:
-            raise ContextLoadError(str(e)) from e
 
     def __verifyRules(self) -> bool:
         """

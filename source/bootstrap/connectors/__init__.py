@@ -1,3 +1,3 @@
-from .sqllite import SQLiteConnector
+from .sqlite_connector import SQLiteConnector
 
 __all__ = ["SQLiteConnector"]

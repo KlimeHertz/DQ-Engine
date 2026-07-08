@@ -20,6 +20,10 @@ class InferenceEngine:
         self.data = data
         self.threshold = threshold
         self.nullString = ["", "null", "none", "nan", "na", "n/a", "-"]
+        # Candidates are tried in this fixed order and the first one whose score
+        # meets the threshold wins. Narrower types come first, so e.g. a column
+        # of "1"/"0" values is typed Int64 (Boolean, listed later, would also
+        # match); String is last as it matches everything.
         self.inferanceCandidates = [
             pl.Int64,
             pl.Float64,
@@ -28,33 +32,38 @@ class InferenceEngine:
             pl.Datetime,
             pl.String,
         ]
-        self.samples = self.__sampleData()
-    
-    def __sampleData(self, sampleSize: int = 1000) -> pl.DataFrame:
+        self.samples = self.__sampleData(data)
+
+    def __sampleData(self, data: pl.DataFrame, sampleSize: int = 1000) -> pl.DataFrame:
         """
         Samples the data to reduce the amount of data to process.
+        @param data : The data to sample.
         @param sampleSize : The number of rows to sample from the data.
         @return : A sampled DataFrame.
         """
-        if self.data.height > sampleSize:
-            return self.data.sample(n=sampleSize)
-        return self.data
-    
+        if data.height > sampleSize:
+            return data.sample(n=sampleSize)
+        return data
+
     def inferSchema(self, data: pl.DataFrame) -> dict:
         """
-        Infers the schema of the provided data.
+        Infers the schema of the provided data. Large datasets are sampled
+        (1000 rows) before inference, so total_count/valid_count refer to the
+        sampled rows.
         @param data : The data to infer the schema from.
         @return : A dictionary containing the inferred schema.
-        @raise InferenceError : If the schema inference fails.
+        @raise InferenceError : If the data is empty or the schema inference fails.
         """
 
         try:
-            schema = {}
-            profiler = profilingEngine()
-            profiler.profileData(data)
+            if data.height == 0:
+                raise InferenceError("Cannot infer the schema of an empty DataFrame.")
 
-            for column in data.columns:
-                column_inference = self.__inferColumn(data, column)
+            sample = self.__sampleData(data)
+
+            schema = {}
+            for column in sample.columns:
+                column_inference = self.__inferColumn(sample, column)
 
                 schema[column] = {
                     "type": str(column_inference.type),
@@ -63,7 +72,7 @@ class InferenceEngine:
                     "total_count": column_inference.total_count,
                     "valid_count": column_inference.valid_count
                 }
-                
+
             return schema
         except DQEngineError:
             raise
@@ -78,27 +87,28 @@ class InferenceEngine:
         @return : A dictionary containing the inferred semantic types.
         @raise InferenceError : If the semantic type inference fails.
         """
-        inferedTypeAccuracy = {}
         try:
             for column in data.columns:
-                if inferedSchema[column]["type"] in ["String"]:
-                    col_series = data[column].cast(pl.String, strict=False).str.strip_chars()
-                    valid_mask = col_series.is_not_null() & ~col_series.is_in(self.nullString)
-                    total_valid = int(valid_mask.sum())
-                    if total_valid == 0:
-                        continue
+                # Semantic types only make sense for text columns.
+                if inferedSchema[column]["type"] not in ["String"]:
+                    continue
 
-                    for schema_type, regex in schemaFormats.items():
-                        match_count = col_series[valid_mask].str.contains(regex).sum()
-                        match_percentage = match_count / total_valid
-                        inferedTypeAccuracy[column] = {schema_type: match_percentage}                       
-                        
-                for schema_type, accuracy in inferedTypeAccuracy[column].items():
-                    if accuracy >= self.threshold:
-                        inferedSchema[column]["semantic_type"] = schema_type
-                    else:
-                        inferedSchema[column]["semantic_type"] = max(inferedTypeAccuracy[column], key=inferedTypeAccuracy[column].get)
-            
+                col_series = data[column].cast(pl.String, strict=False).str.strip_chars()
+                valid_mask = col_series.is_not_null() & ~col_series.is_in(self.nullString)
+                valid_values = col_series.filter(valid_mask)
+                total_valid = valid_values.len()
+                if total_valid == 0:
+                    continue
+
+                accuracies = {}
+                for schema_type, regex in schemaFormats.items():
+                    match_count = int(valid_values.str.contains(regex).sum())
+                    accuracies[schema_type] = match_count / total_valid
+
+                best_type = max(accuracies, key=accuracies.get)
+                if accuracies[best_type] >= self.threshold:
+                    inferedSchema[column]["semantic_type"] = best_type
+
             return inferedSchema
         except DQEngineError:
             raise
@@ -223,9 +233,6 @@ class InferenceEngine:
         @raise InferenceError : If the anomaly inference fails.
         """
         try:
-            profiler = profilingEngine()
-            profiler.profileData(data)
-
             #todo : apply anomaly detection logic
             anomalies = {}
             return anomalies

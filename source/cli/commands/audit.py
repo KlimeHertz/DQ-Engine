@@ -11,13 +11,17 @@ from source.bootstrap.config.config_manager import config_manager, contextLoader
 import typer
 import os
 from source.helpers.filemanager import fileManager
+from source.logger import configure_run
+from source.cli.selection import pickContext
 
 
 
 @app.command("audit", help="Audit the data to generate a data quality report inside the output folder.")
 @cli_guard
 def audit(client_name: str = typer.Argument(..., help="The name of the project owner."),
-          config_file: str = typer.Option("config.json", "--config-file", "-cf", help="Path to the configuration file, absolute or relative to the context input folder")):
+          config_file: str = typer.Option("config.json", "--config-file", "-cf", help="Path to the configuration file, absolute or relative to the context input folder"),
+          project: str = typer.Option(None, "--project", "-p", help="Select the context by project name (no prompt)."),
+          run_id: str = typer.Option(None, "--run-id", help="Select the context by run id (no prompt).")):
     """
     the configuration for the input data is provided in the config.json file. The configuration file should be placed inside the input folder.
     The configuration file should contain the following information:
@@ -37,15 +41,23 @@ def audit(client_name: str = typer.Argument(..., help="The name of the project o
     """
     ctxs = contextLoader.loadContext(client_name)
 
-    for ctx_id, ctx in ctxs.items():
-        typer.echo(f"ID: {ctx_id} - Project: {ctx.projectName} - Working Dir: {ctx.workingDir}")
+    # Non-interactive selection first (--project / --run-id), so the command
+    # can run in scripts and CI; prompt only as a fallback.
+    ctx = pickContext(ctxs, project=project, run_id=run_id)
+    if ctx is None:
+        for ctx_id, candidate in ctxs.items():
+            typer.echo(f"ID: {ctx_id} - Project: {candidate.projectName} - Working Dir: {candidate.workingDir}")
 
-    ctx_id = typer.prompt("Enter the id to proceed with the audit", type=int)
-    if ctx_id not in ctxs:
-        typer.echo("Invalid id. Please enter a valid id from the list.")
-        raise typer.Exit(code=1)
+        ctx_id = typer.prompt("Enter the id to proceed with the audit", type=int)
+        if ctx_id not in ctxs:
+            typer.echo("Invalid id. Please enter a valid id from the list.")
+            raise typer.Exit(code=1)
 
-    ctx = ctxs[ctx_id]
+        ctx = ctxs[ctx_id]
+
+    # Attach the rotating run-log file handler so this audit's records land in
+    # the context's dq_engine.log, not just the console.
+    configure_run(ctx.outputDir, ctx.runId)
 
     config_path = fileManager.resolveConfigPath(config_file, ctx.inputDir)
     input_config = fileManager.validateJsonFile(config_path)

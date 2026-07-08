@@ -8,16 +8,14 @@ from unittest.mock import MagicMock, patch
 import yaml
 
 from source.helpers.errors import (
-    ContextLoadError,
     ContextRegistrationError,
     InputDirCreationError,
     InvalidRulesFileError,
     OutputDirCreationError,
-    QueryExecutionError,
-    RecordNotFoundError,
     WorkingDirCreationError,
 )
 from source.cli.context import context
+from source.helpers.db_path import getDatabasePath
 
 
 def make_rules_file(directory: str, content: dict = None) -> str:
@@ -192,8 +190,9 @@ class TestContextRegisterInDb(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_db_is_called_on_successful_context(self):
-        context("client", "project", self.tmpdir, None, None, self.rules_file)
-        self.MockSQLiteConnector.assert_called_once_with("DQEngine.db")
+        with patch.dict(os.environ, {"DQ_ENGINE_DB": os.path.join(self.tmpdir, "meta.db")}):
+            context("client", "project", self.tmpdir, None, None, self.rules_file)
+            self.MockSQLiteConnector.assert_called_once_with(getDatabasePath())
         self.mock_db.connect.assert_called_once()
 
     def test_create_table_is_executed(self):
@@ -268,128 +267,25 @@ class TestContextRegisterInDb(unittest.TestCase):
         self.assertNotEqual(ctx1.runId, ctx2.runId)
 
 
-class TestGetContextByClientName(unittest.TestCase):
-    SAMPLE_ROW = (
-        "run-001", "client1", "project1", "/work", "/work/input", "/work/output", "rules.yaml", "run-001"
-    )
-    EXPECTED_DICT = {
-        "id": "run-001",
-        "clientName": "client1",
-        "projectName": "project1",
-        "workingDir": "/work",
-        "inputDir": "/work/input",
-        "outputDir": "/work/output",
-        "rulesConfig": "rules.yaml",
-        "runId": "run-001",
-    }
+class TestDeadContextApiRemoved(unittest.TestCase):
+    """
+    Guards §2.5: the duplicated context-loading API on the context class was
+    removed — contextLoader.loadContext (config_manager) is the single path.
+    """
 
-    def setUp(self):
-        self.db_patcher = patch("source.cli.context.SQLiteConnector")
-        self.MockSQLiteConnector = self.db_patcher.start()
-        self.mock_db = make_mock_db()
-        self.MockSQLiteConnector.return_value = self.mock_db
+    def test_get_context_by_client_name_is_gone(self):
+        self.assertFalse(hasattr(context, "getContextByClientName"))
 
-    def tearDown(self):
-        self.db_patcher.stop()
+    def test_load_classmethod_is_gone(self):
+        self.assertFalse(hasattr(context, "load"))
 
-    def test_returns_list_of_dicts(self):
-        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW]
-        result = context.getContextByClientName("client1")
-        self.assertIsInstance(result, list)
-        self.assertIsInstance(result[0], dict)
+    def test_db_columns_zip_table_is_gone(self):
+        import source.cli.context as context_module
+        self.assertFalse(hasattr(context_module, "_DB_COLUMNS"))
 
-    def test_dict_has_all_expected_keys_and_values(self):
-        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW]
-        result = context.getContextByClientName("client1")
-        self.assertEqual(result[0], self.EXPECTED_DICT)
-
-    def test_multiple_rows_all_returned(self):
-        row2 = ("run-002", "client1", "project1", "/work2", "/work2/input", "/work2/output", "rules.yaml", "run-002")
-        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW, row2]
-        result = context.getContextByClientName("client1")
-        self.assertEqual(len(result), 2)
-        self.assertEqual(result[1]["id"], "run-002")
-
-    def test_no_rows_raises(self):
-        self.mock_db.execute_query.return_value = []
-        with self.assertRaises(RecordNotFoundError):
-            context.getContextByClientName("unknown_client")
-
-    def test_db_failure_raises(self):
-        self.mock_db.connect.side_effect = Exception("Connection failed")
-        with self.assertRaises(QueryExecutionError):
-            context.getContextByClientName("client1")
-
-    def test_query_filters_by_client_name(self):
-        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW]
-        context.getContextByClientName("client1")
-        call_args = self.mock_db.execute_query.call_args
-        self.assertIn("client1", call_args.args[1])
-
-    def test_db_is_closed_after_query(self):
-        self.mock_db.execute_query.return_value = [self.SAMPLE_ROW]
-        context.getContextByClientName("client1")
-        self.mock_db.close.assert_called_once()
-
-    def test_db_closed_even_when_no_rows(self):
-        self.mock_db.execute_query.return_value = []
-        with self.assertRaises(RecordNotFoundError):
-            context.getContextByClientName("client1")
-        self.mock_db.close.assert_called_once()
-
-
-class TestContextLoad(unittest.TestCase):
-    SAMPLE_DICT = {
-        "id": "run-001",
-        "clientName": "client1",
-        "projectName": "project1",
-        "workingDir": "/work",
-        "inputDir": "/work/input",
-        "outputDir": "/work/output",
-        "rulesConfig": "rules.yaml",
-        "runId": "run-001",
-    }
-
-    def setUp(self):
-        self.configure_patcher = patch("source.cli.context.configure_run")
-        self.mock_configure_run = self.configure_patcher.start()
-
-    def tearDown(self):
-        self.configure_patcher.stop()
-
-    def test_returns_context_object(self):
-        result = context.load(self.SAMPLE_DICT)
-        self.assertIsInstance(result, context)
-
-    def test_loaded_context_keeps_run_id(self):
-        result = context.load(self.SAMPLE_DICT)
-        self.assertEqual(result.runId, "run-001")
-
-    def test_calls_configure_run_with_output_dir_and_run_id(self):
-        context.load(self.SAMPLE_DICT)
-        self.mock_configure_run.assert_called_once_with("/work/output", "run-001")
-
-    def test_missing_output_dir_raises(self):
-        with self.assertRaises(ContextLoadError):
-            context.load({"runId": "run-001"})
-
-    def test_missing_run_id_raises(self):
-        with self.assertRaises(ContextLoadError):
-            context.load({"outputDir": "/work/output"})
-
-    def test_empty_dict_raises(self):
-        with self.assertRaises(ContextLoadError):
-            context.load({})
-
-    def test_configure_run_failure_raises(self):
-        self.mock_configure_run.side_effect = Exception("Logger not initialized")
-        with self.assertRaises(ContextLoadError):
-            context.load(self.SAMPLE_DICT)
-
-    def test_configure_run_not_called_on_missing_keys(self):
-        with self.assertRaises(ContextLoadError):
-            context.load({"runId": "run-001"})
-        self.mock_configure_run.assert_not_called()
+    def test_context_loader_is_the_single_loading_path(self):
+        from source.bootstrap.config.config_manager import contextLoader
+        self.assertTrue(callable(contextLoader.loadContext))
 
 
 if __name__ == "__main__":

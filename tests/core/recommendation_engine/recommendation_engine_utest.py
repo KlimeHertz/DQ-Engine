@@ -303,7 +303,61 @@ class TestCompileRecommendations(unittest.TestCase):
         )
         self.assertIsInstance(report, recommendationReport)
         self.assertIn("email", report.column_recommendations)
-        self.assertGreater(len(report.global_recommendations), 0)
+        # §2.1: the failed not_null rule is attributed to its column instead of
+        # landing in the global section
+        email_messages = " ".join(r.message for r in report.column_recommendations["email"])
+        self.assertIn("not_null", email_messages)
+
+
+class TestValidationRecommendationColumnAttribution(unittest.TestCase):
+    """
+    Guards §2.1: validation results now carry the rule's column, so failed-rule
+    recommendations are attributed to that column instead of always being global.
+    """
+
+    def setUp(self):
+        self.engine = recommendationEngine()
+
+    def _failed_result(self, column_id=None):
+        result = expression_result("not_null", 8, 2, 0.9)
+        if column_id is not None:
+            result["column_id"] = column_id
+        return {"expression_results": [result], "scalar_results": []}
+
+    def test_recommendation_carries_the_rule_column(self):
+        recommendations = self.engine.recommendFromValidation(self._failed_result("email"))
+        self.assertEqual(recommendations[0].column, "email")
+
+    def test_recommendation_message_names_the_column(self):
+        recommendations = self.engine.recommendFromValidation(self._failed_result("email"))
+        self.assertIn("'email'", recommendations[0].message)
+
+    def test_rule_without_column_stays_global(self):
+        recommendations = self.engine.recommendFromValidation(self._failed_result())
+        self.assertIsNone(recommendations[0].column)
+
+    def test_compile_routes_column_rules_to_column_sections(self):
+        report = self.engine.compileRecommendations(validation_results=self._failed_result("email"))
+        self.assertIn("email", report.column_recommendations)
+        rule_messages = [r.message for r in report.column_recommendations["email"]]
+        self.assertTrue(any("not_null" in m for m in rule_messages))
+
+    def test_compile_keeps_table_level_rules_global(self):
+        results = {
+            "expression_results": [],
+            "scalar_results": [{"rule_name": "column_order_check", "result": False}],
+        }
+        report = self.engine.compileRecommendations(validation_results=results)
+        self.assertEqual(report.column_recommendations, {})
+        self.assertEqual(len(report.global_recommendations), 1)
+
+    def test_failed_scalar_rule_with_column_is_attributed(self):
+        results = {
+            "expression_results": [],
+            "scalar_results": [{"rule_name": "type_check", "result": False, "column_id": "age"}],
+        }
+        report = self.engine.compileRecommendations(validation_results=results)
+        self.assertIn("age", report.column_recommendations)
 
 
 if __name__ == "__main__":

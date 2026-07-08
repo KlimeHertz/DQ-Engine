@@ -7,7 +7,7 @@ class AValidator(ABC):
         pass
     
     @abstractmethod
-    def applyRateRule(self, rule_name, valid_expr, threshold):
+    def applyRateRule(self, rule_name, valid_expr, threshold, column_id=None):
         pass
     
     @abstractmethod

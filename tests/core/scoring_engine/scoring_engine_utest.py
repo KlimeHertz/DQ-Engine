@@ -276,5 +276,43 @@ class TestCompileScore(unittest.TestCase):
         self.assertIn(score.grade, ["A", "B", "C", "D", "F"])
 
 
+class TestRuleScoreColumnAttribution(unittest.TestCase):
+    """
+    Guards §2.1: the column carried by validation results is propagated into
+    the ruleScore objects, so reports and recommendations can attribute a rule
+    to the column it was evaluated on.
+    """
+
+    def setUp(self):
+        self.engine = scoringEngine()
+
+    def test_expression_result_column_id_reaches_rule_score(self):
+        result = expression_result("not_null", 8, 2, 0.9)
+        result["column_id"] = "email"
+        scored = self.engine.scoreValidation({"expression_results": [result], "scalar_results": []})
+        self.assertEqual(scored["rule_scores"][0].column_id, "email")
+
+    def test_scalar_result_column_id_reaches_rule_score(self):
+        scalar = {"rule_name": "type_check", "result": False, "column_id": "age"}
+        scored = self.engine.scoreValidation({"expression_results": [], "scalar_results": [scalar]})
+        self.assertEqual(scored["rule_scores"][0].column_id, "age")
+
+    def test_missing_column_id_defaults_to_none(self):
+        result = expression_result("not_null", 8, 2, 0.9)
+        scored = self.engine.scoreValidation({"expression_results": [result], "scalar_results": []})
+        self.assertIsNone(scored["rule_scores"][0].column_id)
+
+    def test_column_attribution_from_real_validator(self):
+        df = pl.DataFrame({"id": [1, 2, None], "name": ["a", "b", "b"]})
+        validator = polars_validator(df)
+        results = validator.validate([
+            {"rule_name": "not_null", "column_id": "id", "threshold": 0.5},
+            {"rule_name": "unique", "column_id": "name", "threshold": 0.5},
+        ])
+        scored = self.engine.scoreValidation(results)
+        columns = [rule.column_id for rule in scored["rule_scores"]]
+        self.assertEqual(columns, ["id", "name"])
+
+
 if __name__ == "__main__":
     unittest.main()

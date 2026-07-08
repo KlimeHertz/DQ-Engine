@@ -32,10 +32,13 @@ class profilingEngine:
             for col in data.columns:
                 result[col].append(float(data[col].n_unique()))
 
-            unique_count = float(data.is_unique().sum())
-            result["statistic"].append("unique_count")
+            # Dataset-level statistic: the number of fully-unique rows. It is
+            # repeated for every column (the profile is column-oriented); the
+            # per-column notion of uniqueness is "distinct_count" above.
+            unique_row_count = float(data.is_unique().sum())
+            result["statistic"].append("unique_row_count")
             for col in data.columns:
-                result[col].append(unique_count)
+                result[col].append(unique_row_count)
 
             for col in data.columns:
                 if data[col].dtype in [pl.Int64, pl.Float64]:
@@ -68,6 +71,13 @@ class profilingEngine:
 
             mean = data[columnName].mean()
             std_dev = data[columnName].std()
+
+            # A constant (or all-null) column has no spread: std is 0 or None, so
+            # every z-score is 0 and there are no outliers. Guard against the
+            # division producing NaN/inf.
+            if not std_dev:
+                return pl.Series(columnName, [0.0] * data.height)
+
             z_scores = (data[columnName] - mean) / std_dev
 
             return z_scores

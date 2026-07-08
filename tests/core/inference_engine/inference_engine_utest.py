@@ -1,7 +1,9 @@
 import unittest
+from unittest.mock import patch
+
 import polars as pl
-from source.core.inference_engine.inferance_engine import InferenceEngine, inferedColumnType
-from source.helpers.errors import DQEngineError, InferenceError, ProfilingError
+from source.core.inference_engine.inference_engine import InferenceEngine, inferedColumnType
+from source.helpers.errors import DQEngineError, InferenceError
 
 
 def _engine(data: pl.DataFrame = None) -> InferenceEngine:
@@ -224,14 +226,14 @@ class TestInferSchema(unittest.TestCase):
 
     def test_empty_dataframe_raises(self):
         df = pl.DataFrame({"a": pl.Series([], dtype=pl.Int64)})
-        with self.assertRaises(ProfilingError):
+        with self.assertRaises(InferenceError):
             self.engine.inferSchema(df)
 
     def test_empty_dataframe_error_code(self):
         df = pl.DataFrame({"a": pl.Series([], dtype=pl.Int64)})
-        with self.assertRaises(ProfilingError) as cm:
+        with self.assertRaises(InferenceError) as cm:
             self.engine.inferSchema(df)
-        self.assertEqual(cm.exception.error_code, "E030")
+        self.assertEqual(cm.exception.error_code, "E031")
 
     def test_invalid_input_raises(self):
         with self.assertRaises(DQEngineError):
@@ -261,6 +263,61 @@ class TestInferSchema(unittest.TestCase):
         self.assertIn("Int64", result["ints"]["type"])
         self.assertIn("Float64", result["floats"]["type"])
         self.assertIn("String", result["strs"]["type"])
+
+
+class TestInferSchemaDoesNotProfile(unittest.TestCase):
+    """
+    Guards §2.3: inferSchema used to run a full profiling pass and throw the
+    result away — pure wasted work, duplicated by the audit pipeline.
+    """
+
+    def test_infer_schema_never_instantiates_the_profiler(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        engine = InferenceEngine(df)
+        with patch("source.core.inference_engine.inference_engine.profilingEngine") as mock_profiler:
+            engine.inferSchema(df)
+        mock_profiler.assert_not_called()
+
+    def test_infer_anomalies_never_instantiates_the_profiler(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        engine = InferenceEngine(df)
+        with patch("source.core.inference_engine.inference_engine.profilingEngine") as mock_profiler:
+            engine.inferAnomalies(df)
+        mock_profiler.assert_not_called()
+
+
+class TestInferSchemaUsesSampling(unittest.TestCase):
+    """
+    Guards §2.3: large datasets are sampled (1000 rows) before type inference
+    instead of scanning every row — the sampling design now actually runs.
+    """
+
+    def test_large_dataset_is_inferred_on_a_1000_row_sample(self):
+        df = pl.DataFrame({"a": list(range(5000))})
+        result = InferenceEngine(df).inferSchema(df)
+        self.assertEqual(result["a"]["total_count"], 1000)
+
+    def test_small_dataset_is_inferred_in_full(self):
+        df = pl.DataFrame({"a": list(range(50))})
+        result = InferenceEngine(df).inferSchema(df)
+        self.assertEqual(result["a"]["total_count"], 50)
+
+    def test_sampled_inference_still_finds_the_type(self):
+        df = pl.DataFrame({"a": [str(i) for i in range(5000)]})
+        result = InferenceEngine(df).inferSchema(df)
+        self.assertIn("Int64", result["a"]["type"])
+
+
+class TestCandidateOrderIsDocumentedBehavior(unittest.TestCase):
+    """
+    Guards §2.3: candidates are tried in a fixed order (narrower types first),
+    so a column of "1"/"0" values is Int64, not Boolean.
+    """
+
+    def test_zero_one_strings_infer_as_int64_not_boolean(self):
+        df = pl.DataFrame({"a": ["1", "0", "1", "0", "1"]})
+        result = InferenceEngine(df).inferSchema(df)
+        self.assertIn("Int64", result["a"]["type"])
 
 
 if __name__ == "__main__":

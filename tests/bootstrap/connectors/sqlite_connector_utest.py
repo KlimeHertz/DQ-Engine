@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from source.helpers.errors import NoDatabaseConnectionError, QueryExecutionError
-from source.bootstrap.connectors.sqllite import SQLiteConnector
+from source.bootstrap.connectors.sqlite_connector import SQLiteConnector
 
 
 class TestSQLiteConnectorConnect(unittest.TestCase):

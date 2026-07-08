@@ -1,10 +1,5 @@
-import sys
 from enum import Enum
 from typing import Optional
-
-from source.logger import get_logger
-
-_logger = get_logger("errors")
 
 
 class ErrorSeverity(Enum):
@@ -28,10 +23,9 @@ class DQEngineError(Exception):
 
         raise CSVReadError(str(e)) from e
 
-    Every DQEngineError is logged through the central logger the moment it is
-    created. When it is raised from inside an `except` block (i.e. it wraps
-    another exception via `raise ... from e`), the original traceback is
-    included in the log record.
+    Constructing an exception has no side effects: errors are logged once, at
+    the boundary that handles them (the CLI's cli_guard), so an error that is
+    caught and handled — or retried — never produces a false-alarm log line.
     """
 
     error_code: str           = "E000"
@@ -41,23 +35,6 @@ class DQEngineError(Exception):
     def __init__(self, details: Optional[str] = None) -> None:
         self.details = details
         super().__init__(str(self))
-        self.__log()
-
-    def __log(self) -> None:
-        msg = f"{self.error_code}: {self.error_msg}"
-        if self.details:
-            msg += f" | {self.details}"
-
-        # When constructed inside an `except` block, attach the traceback of
-        # the exception currently being handled to the log record.
-        exc_info = sys.exc_info()[1] is not None
-
-        if self.severity == ErrorSeverity.WARNING:
-            _logger.warning(msg, exc_info=exc_info)
-        elif self.severity == ErrorSeverity.CRITICAL:
-            _logger.critical(msg, exc_info=exc_info)
-        else:
-            _logger.error(msg, exc_info=exc_info)
 
     def __str__(self) -> str:
         base = f"[{self.severity.value}] {self.error_code}: {self.error_msg}"

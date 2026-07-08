@@ -67,10 +67,11 @@ class recommendationEngine:
     def recommendFromValidation(self, validation_results: dict) -> list:
         """
         Generates recommendations from the results of the validation engine.
-        Validation results do not carry column information, so these
-        recommendations are global.
+        Results carry the column they were evaluated on (when the rule targets
+        one), so the recommendations are attributed per column; rules without a
+        column (table-level checks) produce global recommendations.
         @param validation_results : The dictionary returned by a validator's validate().
-        @return : A list of global recommendations for the failed rules.
+        @return : A list of recommendations for the failed rules.
         @raise RecommendationError : If the recommendations cannot be generated.
         """
         try:
@@ -85,6 +86,7 @@ class recommendationEngine:
                     rule_name=result["rule_name"],
                     severity=severity,
                     detail=f"{result['invalid_count']} invalid records ({valid_rate * 100:.1f}% valid, threshold {result['threshold'] * 100:.1f}%)",
+                    column=result.get("column_id"),
                 ))
 
             for result in validation_results.get("scalar_results", []):
@@ -94,6 +96,7 @@ class recommendationEngine:
                     rule_name=result["rule_name"],
                     severity=recommendationSeverity.HIGH,
                     detail="check failed",
+                    column=result.get("column_id"),
                 ))
 
             return recommendations
@@ -300,20 +303,29 @@ class recommendationEngine:
             column_recommendations = {}
             global_recommendations = []
 
+            def route(recommendations):
+                # rules attributed to a column go to its section; table-level
+                # rules stay global
+                for rec in recommendations:
+                    if rec.column:
+                        column_recommendations.setdefault(rec.column, []).append(rec)
+                    else:
+                        global_recommendations.append(rec)
+
             if validation_results is not None:
-                recommendations = self.recommendFromValidation(validation_results)
-                global_recommendations.extend(recommendations)
+                route(self.recommendFromValidation(validation_results))
             elif score is not None:
                 # the score's rule scores carry the same failure information
                 for rule in score.rule_scores:
                     if rule.passed:
                         continue
                     severity = recommendationSeverity.HIGH if rule.score < 50.0 else recommendationSeverity.MEDIUM
-                    global_recommendations.append(self.__ruleRecommendation(
+                    route([self.__ruleRecommendation(
                         rule_name=rule.rule_name,
                         severity=severity,
                         detail=f"scored {rule.score:.1f}",
-                    ))
+                        column=rule.column_id,
+                    )])
 
             if profile is not None:
                 recommendations = self.recommendFromProfile(profile)
@@ -344,20 +356,25 @@ class recommendationEngine:
         except Exception as e:
             raise RecommendationError(f"Failed to compile recommendations: {e}") from e
 
-    def __ruleRecommendation(self, rule_name: str, severity: recommendationSeverity, detail: str) -> recommendation:
+    def __ruleRecommendation(self, rule_name: str, severity: recommendationSeverity, detail: str,
+                             column: str = None) -> recommendation:
         """
-        Builds a global recommendation for a failed validation rule.
+        Builds a recommendation for a failed validation rule, attributed to the
+        column the rule was evaluated on when one is known.
         @param rule_name : The name of the failed rule.
         @param severity : The severity of the recommendation.
         @param detail : Failure details to include in the message.
+        @param column : The column the rule targets, or None for table-level rules.
         @return : The recommendation for the failed rule.
         """
         fix = self.RULE_FIXES.get(rule_name, "Review the failing records and fix them at the source.")
+        on_column = f" on column '{column}'" if column else ""
         return recommendation(
-            message=f"Rule '{rule_name}' failed ({detail}). {fix}",
+            message=f"Rule '{rule_name}' failed{on_column} ({detail}). {fix}",
             severity=severity.value,
             dimension=scoringEngine.RULE_DIMENSIONS.get(rule_name, "custom"),
             source="validation",
+            column=column,
         )
 
     def __mergeColumnRecommendations(self, target: dict, source: dict) -> None:

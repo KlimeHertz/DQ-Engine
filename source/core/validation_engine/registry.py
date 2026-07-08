@@ -93,10 +93,12 @@ class registry:
         @param rules: The list of rules to register
         
         """
-        for rule in rules:
+        for index, rule in enumerate(rules):
             rule_name = rule['rule_name']
             self.__checkRuleValidity(rule_name, rule)
-            self.rule_registry[rule_name] = rule
+            # Key by a unique id: the same rule type can be applied to several
+            # columns, so keying by rule_name alone would drop all but the last.
+            self.rule_registry[f"{rule_name}#{index}"] = rule
         
         
     def __checkRuleValidity(self, rule_name: str, rule_object: dict):
@@ -115,11 +117,18 @@ class registry:
         if expected_params is None:
             raise ValueError(f"Unknown rule '{rule_name}'.")
 
-        for param in rule_object.keys():
-            if param == "rule_name":
-                continue
-            if param not in expected_params:
-                raise ValueError(
-                    f"Invalid parameter '{param}' for rule '{rule_name}'. "
-                    f"Expected parameters: {expected_params}"
-                )
+        provided = {param for param in rule_object.keys() if param != "rule_name"}
+
+        unexpected = provided - set(expected_params)
+        if unexpected:
+            raise ValueError(
+                f"Invalid parameter(s) {sorted(unexpected)} for rule '{rule_name}'. "
+                f"Expected parameters: {expected_params}"
+            )
+
+        missing = set(expected_params) - provided
+        if missing:
+            raise ValueError(
+                f"Missing required parameter(s) {sorted(missing)} for rule '{rule_name}'. "
+                f"Expected parameters: {expected_params}"
+            )

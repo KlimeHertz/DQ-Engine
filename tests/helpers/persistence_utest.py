@@ -7,7 +7,7 @@ from source.helpers.errors import (
     ProcessedFileLogError,
     ProcessedFilesHistoryError,
 )
-from source.helpers.persistance import HistoryManager, fileStatus, HistoryType
+from source.helpers.persistence import HistoryManager, fileStatus, HistoryType
 
 
 def _file_row(run_id, file_name="file.csv", status="SUCCESS", error_code=None,
@@ -67,25 +67,25 @@ class TestHistoryTypeEnum(unittest.TestCase):
 
 
 class TestLogProcessedFile(unittest.TestCase):
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_returns_true_on_success(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = []
         self.assertTrue(HistoryManager.logProcessedFile(_LOG_PARAMS))
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_passes_params_to_execute_query(self, mock_cls):
         mock_connector = mock_cls.return_value
         mock_connector.execute_query.return_value = []
         HistoryManager.logProcessedFile(_LOG_PARAMS)
         self.assertEqual(mock_connector.execute_query.call_args.args[1], _LOG_PARAMS)
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ProcessedFileLogError):
             HistoryManager.logProcessedFile({})
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_error_code_is_E021_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ProcessedFileLogError) as cm:
@@ -94,25 +94,25 @@ class TestLogProcessedFile(unittest.TestCase):
 
 
 class TestLogProcessedFileMetadata(unittest.TestCase):
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_returns_true_on_success(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = []
         self.assertTrue(HistoryManager.logProcessedFileMetadata(_META_PARAMS))
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_passes_params_to_execute_query(self, mock_cls):
         mock_connector = mock_cls.return_value
         mock_connector.execute_query.return_value = []
         HistoryManager.logProcessedFileMetadata(_META_PARAMS)
         self.assertEqual(mock_connector.execute_query.call_args.args[1], _META_PARAMS)
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ProcessedFileLogError):
             HistoryManager.logProcessedFileMetadata({})
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_error_code_is_E021_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ProcessedFileLogError) as cm:
@@ -121,25 +121,25 @@ class TestLogProcessedFileMetadata(unittest.TestCase):
 
 
 class TestLogError(unittest.TestCase):
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_returns_true_on_success(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = []
         self.assertTrue(HistoryManager().logError(_ERR_PARAMS))
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_passes_params_to_execute_query(self, mock_cls):
         mock_connector = mock_cls.return_value
         mock_connector.execute_query.return_value = []
         HistoryManager().logError(_ERR_PARAMS)
         self.assertEqual(mock_connector.execute_query.call_args.args[1], _ERR_PARAMS)
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ErrorLogError):
             HistoryManager().logError({})
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_error_code_is_E022_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ErrorLogError) as cm:
@@ -148,19 +148,19 @@ class TestLogError(unittest.TestCase):
 
 
 class TestGetProcessedFilesHistory(unittest.TestCase):
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_returns_empty_list_when_no_rows(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = []
         self.assertEqual(HistoryManager.getProcessedFilesHistory("client"), [])
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_returns_list_of_dicts(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = [_file_row("run1")]
         result = HistoryManager.getProcessedFilesHistory("client")
         self.assertIsInstance(result, list)
         self.assertIsInstance(result[0], dict)
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_groups_files_by_run_id(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = [
             _file_row("run1", file_name="a.csv"),
@@ -170,7 +170,7 @@ class TestGetProcessedFilesHistory(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(len(result[0]["files"]), 2)
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_multiple_run_ids_produce_separate_entries(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = [
             _file_row("run1"),
@@ -180,7 +180,7 @@ class TestGetProcessedFilesHistory(unittest.TestCase):
         run_ids = {entry["run_id"] for entry in result}
         self.assertEqual(run_ids, {"run1", "run2"})
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_file_entry_contains_expected_keys(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = [_file_row("run1")]
         result = HistoryManager.getProcessedFilesHistory("client")
@@ -190,7 +190,7 @@ class TestGetProcessedFilesHistory(unittest.TestCase):
              "rowCount", "columnCount", "execution_time_s"},
         )
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_passes_client_name_to_query(self, mock_cls):
         mock_connector = mock_cls.return_value
         mock_connector.execute_query.return_value = []
@@ -200,13 +200,13 @@ class TestGetProcessedFilesHistory(unittest.TestCase):
             {"client_name": "acme_corp"},
         )
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ProcessedFilesHistoryError):
             HistoryManager.getProcessedFilesHistory("client")
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_error_code_is_E023_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ProcessedFilesHistoryError) as cm:
@@ -215,19 +215,19 @@ class TestGetProcessedFilesHistory(unittest.TestCase):
 
 
 class TestGetErrorsHistory(unittest.TestCase):
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_returns_empty_list_when_no_rows(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = []
         self.assertEqual(HistoryManager().getErrorsHistory("client"), [])
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_returns_list_of_dicts(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = [_error_row("run1")]
         result = HistoryManager().getErrorsHistory("client")
         self.assertIsInstance(result, list)
         self.assertIsInstance(result[0], dict)
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_groups_errors_by_run_id(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = [
             _error_row("run1", error_code="E001"),
@@ -237,7 +237,7 @@ class TestGetErrorsHistory(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(len(result[0]["errors"]), 2)
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_multiple_run_ids_produce_separate_entries(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = [
             _error_row("run1"),
@@ -247,7 +247,7 @@ class TestGetErrorsHistory(unittest.TestCase):
         run_ids = {entry["run_id"] for entry in result}
         self.assertEqual(run_ids, {"run1", "run2"})
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_error_entry_contains_expected_keys(self, mock_cls):
         mock_cls.return_value.execute_query.return_value = [_error_row("run1")]
         result = HistoryManager().getErrorsHistory("client")
@@ -256,7 +256,7 @@ class TestGetErrorsHistory(unittest.TestCase):
             {"error_code", "error_msg", "occurred_at"},
         )
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_passes_client_name_to_query(self, mock_cls):
         mock_connector = mock_cls.return_value
         mock_connector.execute_query.return_value = []
@@ -266,13 +266,13 @@ class TestGetErrorsHistory(unittest.TestCase):
             {"client_name": "acme_corp"},
         )
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_raises_on_exception(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ErrorsHistoryError):
             HistoryManager().getErrorsHistory("client")
 
-    @patch("source.helpers.persistance.SQLiteConnector")
+    @patch("source.helpers.persistence.SQLiteConnector")
     def test_error_code_is_E024_on_failure(self, mock_cls):
         mock_cls.return_value.execute_query.side_effect = Exception("DB failure")
         with self.assertRaises(ErrorsHistoryError) as cm:

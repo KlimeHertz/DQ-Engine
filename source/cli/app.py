@@ -12,9 +12,11 @@ _logger = get_logger("cli")
 
 def cli_guard(fn):
     """
-    Decorator for CLI commands: catches DQEngineError (already logged at the
-    raise site) to show a clean message, and logs any unexpected exception
-    with its traceback before exiting with a non-zero code.
+    Decorator for CLI commands: the single error-handling boundary. It logs a
+    DQEngineError once (with its traceback) and shows a clean message, and logs
+    any unexpected exception with its traceback before exiting with a non-zero
+    code. Exceptions do not log themselves at construction, so an error is
+    reported exactly once, here.
 
     Apply it below @app.command so it wraps the command body:
 
@@ -30,6 +32,7 @@ def cli_guard(fn):
         except typer.Exit:
             raise
         except DQEngineError as e:
+            _logger.error(f"Command '{fn.__name__}' failed: {e}", exc_info=True)
             typer.echo(f"Error: {e}", err=True)
             raise typer.Exit(code=1)
         except Exception:

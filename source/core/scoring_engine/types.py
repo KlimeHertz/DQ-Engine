@@ -15,6 +15,7 @@ class ruleScore:
     invalid_count: Optional[int] = None
     valid_rate: Optional[float] = None
     threshold: Optional[float] = None
+    column_id: Optional[str] = None
 
 
 @dataclass

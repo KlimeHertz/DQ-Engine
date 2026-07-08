@@ -2,9 +2,10 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from source.helpers.errors import EncryptionError
-from source.helpers.secrets import Secrets
+from source.helpers.secrets import SALT_SIZE, Secrets
 
 
 class TestGenerateKeyFromPassword(unittest.TestCase):
@@ -300,6 +301,84 @@ class TestEncryptFile(unittest.TestCase):
                 self.secrets.decryptFile(path, "wrong_password")
         finally:
             os.remove(path)
+
+
+class TestRandomSalt(unittest.TestCase):
+    """
+    Guards §2.7: every encryption uses a fresh random salt stored with the
+    ciphertext, so identical passwords never derive identical keys across
+    encryptions, and any Secrets instance can decrypt any payload.
+    """
+
+    def setUp(self):
+        self.secrets = Secrets()
+        self.password = "salt_password"
+
+    def test_each_encryption_uses_a_different_salt(self):
+        c1 = self.secrets.encryptString("same data", self.password)
+        c2 = self.secrets.encryptString("same data", self.password)
+        self.assertNotEqual(c1[:SALT_SIZE], c2[:SALT_SIZE])
+
+    def test_salt_is_not_the_legacy_fixed_salt(self):
+        ciphertext = self.secrets.encryptString("data", self.password)
+        self.assertNotEqual(ciphertext[:len(self.secrets.salt)], self.secrets.salt)
+
+    def test_fresh_instance_can_decrypt(self):
+        # the salt travels with the payload — decryption must not depend on
+        # any state of the instance that encrypted
+        ciphertext = Secrets().encryptString("portable", self.password)
+        self.assertEqual(Secrets().decryptString(ciphertext, self.password), "portable")
+
+    def test_fresh_instance_can_decrypt_file(self):
+        with tempfile.NamedTemporaryFile(delete=False) as f:
+            f.write(b"file secret")
+            path = f.name
+        try:
+            Secrets().encryptFile(path, self.password)
+            self.assertEqual(Secrets().decryptFile(path, self.password), "file secret")
+        finally:
+            os.remove(path)
+
+    def test_payload_shorter_than_salt_raises(self):
+        with self.assertRaises(EncryptionError):
+            self.secrets.decryptString(b"short", self.password)
+
+
+class TestAtomicEncryptFile(unittest.TestCase):
+    """
+    Guards §2.7: encryptFile writes through a temporary sibling file and
+    os.replace, so a failure mid-write cannot destroy the plaintext.
+    """
+
+    def setUp(self):
+        self.secrets = Secrets()
+        self.password = "atomic_password"
+
+    def test_no_temp_file_left_behind(self):
+        with tempfile.NamedTemporaryFile(delete=False) as f:
+            f.write(b"data")
+            path = f.name
+        try:
+            self.secrets.encryptFile(path, self.password)
+            self.assertFalse(os.path.exists(f"{path}.tmp"))
+        finally:
+            os.remove(path)
+
+    def test_original_survives_when_replace_fails(self):
+        plaintext = b"must survive"
+        with tempfile.NamedTemporaryFile(delete=False) as f:
+            f.write(plaintext)
+            path = f.name
+        try:
+            with patch("source.helpers.secrets.os.replace", side_effect=OSError("disk full")):
+                with self.assertRaises(EncryptionError):
+                    self.secrets.encryptFile(path, self.password)
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), plaintext)
+        finally:
+            os.remove(path)
+            if os.path.exists(f"{path}.tmp"):
+                os.remove(f"{path}.tmp")
 
 
 if __name__ == "__main__":

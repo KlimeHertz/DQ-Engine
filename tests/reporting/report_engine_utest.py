@@ -4,7 +4,7 @@ import unittest
 
 import polars as pl
 
-from source.core.inference_engine.inferance_engine import InferenceEngine
+from source.core.inference_engine.inference_engine import InferenceEngine
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.recommendation_engine.recommendation_engine import recommendationEngine
 from source.core.scoring_engine.scoring_engine import scoringEngine
@@ -144,6 +144,25 @@ class TestSaveReport(unittest.TestCase):
             with self.assertRaises(ReportGenerationError):
                 self.engine.saveReport(path)
             self.assertFalse(os.path.exists(path))
+
+
+class TestRuleSectionColumnAttribution(unittest.TestCase):
+    """
+    Guards §2.1: the rule results table shows which column each rule was
+    evaluated on, so two rules of the same type are distinguishable.
+    """
+
+    def test_rule_table_has_a_column_header_and_the_column_name(self):
+        df = pl.DataFrame({"id": [1, 2, None], "email": ["a@b.c", "d@e.f", None]})
+        validation = polars_validator(df).validate([
+            {"rule_name": "not_null", "column_id": "id", "threshold": 0.9},
+            {"rule_name": "not_null", "column_id": "email", "threshold": 0.9},
+        ])
+        score = scoringEngine().compileScore(validation_results=validation)
+        report = reportEngine().generateReport(score=score)
+        self.assertIn("<th>Column</th>", report)
+        self.assertIn("id", report)
+        self.assertIn("email", report)
 
 
 if __name__ == "__main__":

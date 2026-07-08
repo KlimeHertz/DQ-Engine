@@ -1,6 +1,7 @@
 from yaml import SafeLoader, load
 
-from source.bootstrap.connectors.sqllite import SQLiteConnector
+from source.bootstrap.connectors.sqlite_connector import SQLiteConnector
+from source.helpers.db_path import getDatabasePath
 from source.cli.context import context
 from source.helpers.errors import (
     ConfigLoadError,
@@ -49,7 +50,7 @@ class contextLoader:
         @raise ContextNotFoundError : If no context exists for the client.
         @raise ContextLoadError : If the contexts cannot be loaded.
         """
-        db_connector = SQLiteConnector("DQEngine.db")
+        db_connector = SQLiteConnector(getDatabasePath())
         db_connector.connect()
 
         db_query = """

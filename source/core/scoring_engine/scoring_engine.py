@@ -90,6 +90,7 @@ class scoringEngine:
                     invalid_count=int(result["invalid_count"]),
                     valid_rate=valid_rate,
                     threshold=float(result["threshold"]),
+                    column_id=result.get("column_id"),
                 ))
 
             for result in validation_results.get("scalar_results", []):
@@ -99,6 +100,7 @@ class scoringEngine:
                     dimension=self.__ruleDimension(result["rule_name"]),
                     score=100.0 if passed else 0.0,
                     passed=passed,
+                    column_id=result.get("column_id"),
                 ))
 
             dimension_scores = self.__aggregateDimensions(rule_scores)

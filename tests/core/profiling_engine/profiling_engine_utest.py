@@ -64,12 +64,14 @@ class TestZScore(unittest.TestCase):
             self.engine.z_score(df, "missing")
         self.assertEqual(cm.exception.error_code, "E030")
 
-    def test_constant_column_returns_nan_z_scores(self):
-        # std=0 → (x - mean) / 0 = 0/0 = NaN
+    def test_constant_column_returns_zero_z_scores(self):
+        # A constant column has std=0 (no spread), so every z-score is 0 and there
+        # are no outliers — the engine guards against the 0/0 = NaN division.
         df = pl.DataFrame({"constant": [5.0, 5.0, 5.0]})
         result = self.engine.z_score(df, "constant")
         self.assertIsInstance(result, pl.Series)
-        self.assertTrue(result.is_nan().all())
+        self.assertEqual(result.to_list(), [0.0, 0.0, 0.0])
+        self.assertEqual(int((result.abs() > 3).sum()), 0)
 
     def test_integer_column_works(self):
         df = pl.DataFrame({"ints": [10, 20, 30]})
@@ -174,10 +176,17 @@ class TestProfileData(unittest.TestCase):
         result = self.engine.profileData(df)
         self.assertIn("distinct_count", result["statistic"])
 
-    def test_result_contains_unique_count_row(self):
+    def test_result_contains_unique_row_count_row(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         result = self.engine.profileData(df)
-        self.assertIn("unique_count", result["statistic"])
+        self.assertIn("unique_row_count", result["statistic"])
+
+    def test_misleading_unique_count_name_is_gone(self):
+        # §2.2: the row-level statistic used to be named "unique_count", which
+        # read as a per-column figure next to "distinct_count"
+        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+        result = self.engine.profileData(df)
+        self.assertNotIn("unique_count", result["statistic"])
 
     def test_outlier_count_row_present(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
@@ -236,28 +245,28 @@ class TestProfileData(unittest.TestCase):
         self.assertIsNotNone(stat_value(result, "a", "distinct_count"))
         self.assertIsNotNone(stat_value(result, "b", "distinct_count"))
 
-    def test_unique_count_is_float(self):
+    def test_unique_row_count_is_float(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         result = self.engine.profileData(df)
-        self.assertIsInstance(stat_value(result, "x", "unique_count"), float)
+        self.assertIsInstance(stat_value(result, "x", "unique_row_count"), float)
 
-    def test_unique_count_all_unique_rows(self):
+    def test_unique_row_count_all_unique_rows(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         result = self.engine.profileData(df)
-        self.assertEqual(stat_value(result, "x", "unique_count"), 3)
+        self.assertEqual(stat_value(result, "x", "unique_row_count"), 3)
 
-    def test_unique_count_with_duplicate_rows(self):
+    def test_unique_row_count_with_duplicate_rows(self):
         df = pl.DataFrame({"x": [1.0, 1.0, 3.0]})
         result = self.engine.profileData(df)
         # Only the row with x=3 is unique; the two x=1 rows are duplicates
-        self.assertEqual(stat_value(result, "x", "unique_count"), 1)
+        self.assertEqual(stat_value(result, "x", "unique_row_count"), 1)
 
-    def test_unique_count_same_value_across_columns(self):
+    def test_unique_row_count_is_dataset_level_same_for_all_columns(self):
         df = pl.DataFrame({"a": [1.0, 1.0, 3.0], "b": [4.0, 5.0, 6.0]})
         result = self.engine.profileData(df)
         self.assertEqual(
-            stat_value(result, "a", "unique_count"),
-            stat_value(result, "b", "unique_count"),
+            stat_value(result, "a", "unique_row_count"),
+            stat_value(result, "b", "unique_row_count"),
         )
 
     def test_outlier_count_detects_outlier(self):

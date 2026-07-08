@@ -1,6 +1,7 @@
 from enum import Enum
 
-from source.bootstrap.connectors.sqllite import SQLiteConnector
+from source.bootstrap.connectors.sqlite_connector import SQLiteConnector
+from source.helpers.db_path import getDatabasePath
 from source.helpers.errors import (
     DQEngineError,
     ErrorLogError,
@@ -49,7 +50,7 @@ class HistoryManager:
         @return : A list of dictionaries by run_id.
         @raise ProcessedFilesHistoryError : If the retrieval fails.
         """
-        db_connector = SQLiteConnector("DQEngine.db")
+        db_connector = SQLiteConnector(getDatabasePath())
         try:
             db_connector.connect()
             query = """
@@ -94,7 +95,7 @@ class HistoryManager:
         @return : A list of dictionaries containing error details.
         @raise ErrorsHistoryError : If the retrieval fails.
         """
-        db_connector = SQLiteConnector("DQEngine.db")
+        db_connector = SQLiteConnector(getDatabasePath())
         try:
             db_connector.connect()
             query = """
@@ -135,7 +136,7 @@ class HistoryManager:
         @return : True if the log was successful.
         @raise ProcessedFileLogError : If the insert fails.
         """
-        db_connector = SQLiteConnector("DQEngine.db")
+        db_connector = SQLiteConnector(getDatabasePath())
         try:
             query = """
                 INSERT INTO processed_files (id, run_id, client_name, file_path, sheet_name, extension, file_name, status, error_code, error_msg, rowCount, columnCount, execution_time_s)
@@ -163,7 +164,7 @@ class HistoryManager:
         @return : True if the log was successful.
         @raise ProcessedFileLogError : If the insert fails.
         """
-        db_connector = SQLiteConnector("DQEngine.db")
+        db_connector = SQLiteConnector(getDatabasePath())
         try:
             query = """
                 INSERT INTO processed_files_metadata (id, run_id, client_name, file_path, sheet_name, extension, file_name, sheets, header, rowCount, columnCount)
@@ -189,7 +190,7 @@ class HistoryManager:
         @return : True if the log was successful.
         @raise ErrorLogError : If the insert fails.
         """
-        db_connector = SQLiteConnector("DQEngine.db")
+        db_connector = SQLiteConnector(getDatabasePath())
         try:
             query = """
                 INSERT INTO errors (id, run_id, client_name, error_code, error_msg)

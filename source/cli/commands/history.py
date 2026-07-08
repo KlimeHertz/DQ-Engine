@@ -1,6 +1,6 @@
 import typer
 from source.cli.app import app, cli_guard
-from source.helpers.persistance import HistoryManager
+from source.helpers.persistence import HistoryManager
 
 
 @app.command()
@@ -8,8 +8,9 @@ from source.helpers.persistance import HistoryManager
 def history(clientName: str = typer.Option(..., help="The name of the project owner"),
             historyType: str = typer.Option(..., help="The type of history entry to display. Options: PROCESSED_FILE, ERROR")):
     """
-    This class is responsible for displaying the history of processed files.
+    Displays the history of processed files or errors for a client.
     @param clientName : the name of project owner
+    @param historyType : PROCESSED_FILE or ERROR
     """
     if clientName is None:
         typer.echo("Client name is required to display history.")
