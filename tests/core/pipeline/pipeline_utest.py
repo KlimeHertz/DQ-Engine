@@ -135,6 +135,41 @@ class TestAuditRun(PipelineTestCase):
         self.assertEqual(result.dataset_name, "proj")
 
 
+class TestInferenceWiring(PipelineTestCase):
+    """
+    Guards §3.2: the audit pipeline runs semantic-type and constraint
+    inference, so the report's Semantic type column is populated and the
+    result carries the inferred constraints.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.mock_factory.get_connector.return_value.load.return_value = pl.DataFrame({
+            "email": ["ada@x.com", "grace@y.org", "linus@z.net", "alan@w.io"],
+            "age": [25, 30, 35, 45],
+        })
+        with open(self.ctx.rulesConfig, "w") as f:
+            yaml.dump({"rules": [
+                {"rule_name": "not_null", "column_id": "email", "threshold": 0.5},
+            ]}, f)
+
+    def test_semantic_type_is_inferred(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertEqual(result.inferred_schema["email"]["semantic_type"], "EMAIL")
+
+    def test_constraints_are_populated(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertIn("email", result.constraints)
+        self.assertIn("age", result.constraints)
+        self.assertTrue(result.constraints["email"])
+
+    def test_semantic_type_reaches_the_report(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        with open(result.report_path, encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn("EMAIL", html)
+
+
 class TestProfileRun(PipelineTestCase):
     def test_returns_profile_result(self):
         result = self.pipeline.profile(self.ctx, self.input_config)

@@ -82,12 +82,15 @@ class InferenceEngine:
 
     def inferSemanticTypes(self, data: pl.DataFrame, inferedSchema: dict) -> dict:
         """
-        Infers the semantic types of the provided data.
+        Infers the semantic types of the provided data. Large datasets are
+        sampled (1000 rows) before the per-format regex scans, consistent with
+        inferSchema's sampling.
         @param data : The data to infer the semantic types from.
         @return : A dictionary containing the inferred semantic types.
         @raise InferenceError : If the semantic type inference fails.
         """
         try:
+            data = self.__sampleData(data)
             for column in data.columns:
                 # Semantic types only make sense for text columns.
                 if inferedSchema[column]["type"] not in ["String"]:
@@ -115,18 +118,22 @@ class InferenceEngine:
         except Exception as e:
             raise InferenceError(f"Failed to infer semantic types: {e}") from e
 
-    def inferConstraints(self, data: pl.DataFrame, inferedSchema: dict, threshold: float = 0.9) -> Tuple[dict, dict]:
+    def inferConstraints(self, data: pl.DataFrame, inferedSchema: dict, threshold: float = 0.9,
+                         profile: dict = None) -> Tuple[dict, dict]:
         """
         Infers the constraints of the provided data.
         @param data : The data to infer the constraints from.
         @param inferedSchema : The inferred schema of the data.
         @param threshold : The confidence threshold for inferring constraints.
+        @param profile : An already-computed profile of the data; when given,
+                         the internal re-profiling is skipped (the audit
+                         pipeline profiles once and passes it in).
         @return : A tuple containing the profile and a dictionary of inferred constraints.
         @raise InferenceError : If the constraint inference fails.
         """
         try:
-            profiler = profilingEngine()
-            profile = profiler.profileData(data)
+            if profile is None:
+                profile = profilingEngine().profileData(data)
             lf = data.lazy()
             rowCount = data.height
             expressions = []

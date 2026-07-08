@@ -308,6 +308,63 @@ class TestInferSchemaUsesSampling(unittest.TestCase):
         self.assertIn("Int64", result["a"]["type"])
 
 
+class TestInferConstraintsReusesProfile(unittest.TestCase):
+    """
+    Guards §3.2 wiring: when the pipeline passes its already-computed profile,
+    inferConstraints must not re-profile the data.
+    """
+
+    def test_given_profile_skips_the_profiler(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        engine = InferenceEngine(df)
+        schema = engine.inferSchema(df)
+        profile = {"statistic": ["count"], "a": [3.0]}
+        with patch("source.core.inference_engine.inference_engine.profilingEngine") as mock_profiler:
+            result_profile, constraints = engine.inferConstraints(df, schema, profile=profile)
+        mock_profiler.assert_not_called()
+        # the given profile is the one extended and returned
+        self.assertIn("column_statistics", result_profile)
+        self.assertIn("a", constraints)
+
+    def test_without_profile_still_profiles_internally(self):
+        df = pl.DataFrame({"a": [1, 2, 3]})
+        engine = InferenceEngine(df)
+        schema = engine.inferSchema(df)
+        profile, constraints = engine.inferConstraints(df, schema)
+        self.assertIn("column_statistics", profile)
+        self.assertIn("a", constraints)
+
+
+class TestInferSemanticTypesUsesSampling(unittest.TestCase):
+    """
+    Guards §3.2 wiring: the per-format regex scans run on the 1000-row sample,
+    consistent with inferSchema's documented sampling.
+    """
+
+    def test_scans_run_on_a_sample_of_large_data(self):
+        df = pl.DataFrame({"email": [f"user{i}@example.com" for i in range(5000)]})
+        engine = InferenceEngine(df)
+        schema = {"email": {"type": "String", "confidence": 1.0, "comment": "",
+                            "total_count": 1000, "valid_count": 1000}}
+        with patch.object(pl.DataFrame, "sample", wraps=df.sample) as mock_sample:
+            engine.inferSemanticTypes(df, schema)
+        mock_sample.assert_called()
+
+    def test_email_column_gets_email_semantic_type(self):
+        df = pl.DataFrame({"email": [f"user{i}@example.com" for i in range(20)]})
+        engine = InferenceEngine(df)
+        schema = engine.inferSchema(df)
+        result = engine.inferSemanticTypes(df, schema)
+        self.assertEqual(result["email"]["semantic_type"], "EMAIL")
+
+    def test_numeric_column_gets_no_semantic_type(self):
+        df = pl.DataFrame({"n": [1, 2, 3]})
+        engine = InferenceEngine(df)
+        schema = engine.inferSchema(df)
+        result = engine.inferSemanticTypes(df, schema)
+        self.assertNotIn("semantic_type", result["n"])
+
+
 class TestCandidateOrderIsDocumentedBehavior(unittest.TestCase):
     """
     Guards §2.3: candidates are tried in a fixed order (narrower types first),

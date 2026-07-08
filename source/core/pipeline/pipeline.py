@@ -66,7 +66,13 @@ class AuditPipeline:
             data = self.__loadData(input_config)
 
             profile = profilingEngine().profileData(data)
-            inferred_schema = InferenceEngine(data).inferSchema(data)
+
+            inference_engine = InferenceEngine(data)
+            inferred_schema = inference_engine.inferSchema(data)
+            inferred_schema = inference_engine.inferSemanticTypes(data, inferred_schema)
+            # constraint inference reuses the profile computed above (no
+            # re-profiling) and extends it with per-column statistics
+            profile, constraints = inference_engine.inferConstraints(data, inferred_schema, profile=profile)
 
             rules = config_manager(ctx).loadRulesConfig()
             validator = polars_validator(data)
@@ -110,6 +116,7 @@ class AuditPipeline:
                 row_count=data.height,
                 column_count=data.width,
                 duration_s=duration_s,
+                constraints=constraints,
             )
         except DQEngineError as e:
             self.__recordFailure(ctx, input_config, e, data=data,
