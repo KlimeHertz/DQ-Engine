@@ -48,11 +48,10 @@ class scoringEngine:
         self.source_weights = source_weights or dict(self.DEFAULT_SOURCE_WEIGHTS)
         self.confidence_threshold = confidence_threshold
 
-    def scoreValidation(self, validation_results: dict) -> dict:
+    def scoreValidation(self, validation_results) -> dict:
         """
         Scores the results produced by the validation engine.
-        @param validation_results : The dictionary returned by a validator's validate(),
-                                    containing "expression_results" and "scalar_results".
+        @param validation_results : The ValidationResults returned by a validator's validate().
         @return : A dictionary with the overall validation score, the per-dimension
                   scores and the per-rule scores.
         @raise ScoringError : If the validation results cannot be scored.
@@ -60,28 +59,28 @@ class scoringEngine:
         try:
             rule_scores = []
 
-            for result in validation_results.get("expression_results", []):
-                valid_rate = float(result["valid_rate"])
+            for result in validation_results.expression_results:
+                valid_rate = float(result.valid_rate)
                 rule_scores.append(ruleScore(
-                    rule_name=result["rule_name"],
-                    dimension=self.__ruleDimension(result["rule_name"]),
+                    rule_name=result.rule_name,
+                    dimension=self.__ruleDimension(result.rule_name),
                     score=valid_rate * 100.0,
-                    passed=bool(result["is_valid"]),
-                    valid_count=int(result["valid_count"]),
-                    invalid_count=int(result["invalid_count"]),
+                    passed=bool(result.is_valid),
+                    valid_count=int(result.valid_count),
+                    invalid_count=int(result.invalid_count),
                     valid_rate=valid_rate,
-                    threshold=float(result["threshold"]),
-                    column_id=result.get("column_id"),
+                    threshold=float(result.threshold),
+                    column_id=result.column_id,
                 ))
 
-            for result in validation_results.get("scalar_results", []):
-                passed = bool(result["result"])
+            for result in validation_results.scalar_results:
+                passed = bool(result.result)
                 rule_scores.append(ruleScore(
-                    rule_name=result["rule_name"],
-                    dimension=self.__ruleDimension(result["rule_name"]),
+                    rule_name=result.rule_name,
+                    dimension=self.__ruleDimension(result.rule_name),
                     score=100.0 if passed else 0.0,
                     passed=passed,
-                    column_id=result.get("column_id"),
+                    column_id=result.column_id,
                 ))
 
             dimension_scores = self.__aggregateDimensions(rule_scores)

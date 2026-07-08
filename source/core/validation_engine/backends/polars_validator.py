@@ -1,5 +1,6 @@
 from source.core.validation_engine.backends.avalidator import AValidator
 from source.core.validation_engine.rules import RULE_SPECS, Rule, columnIdOf
+from source.core.validation_engine.types import RuleOutcome, ScalarOutcome, ValidationResults
 import polars as pl
 from dataclasses import dataclass
 import datetime
@@ -101,19 +102,29 @@ class polars_validator(AValidator):
             if isinstance(result, RuleResult):
                 expr_results.append(result)
             else:
-                scalar_results.append({
-                    "rule_name": rule.name,
-                    "result": result,
-                    "column_id": rule.column_id,
-                })
+                scalar_results.append(ScalarOutcome(
+                    rule_name=rule.name,
+                    result=result,
+                    column_id=rule.column_id,
+                ))
 
         evaluated = []
         if expr_results:
             exprs = [r.resultExpr.alias(f"rule_{i}") for i, r in enumerate(expr_results)]
             row = self.data.select(exprs).row(0, named=True)
-            evaluated = [row[f"rule_{i}"] for i in range(len(expr_results))]
+            for i in range(len(expr_results)):
+                outcome = row[f"rule_{i}"]
+                evaluated.append(RuleOutcome(
+                    rule_name=outcome["rule_name"],
+                    valid_count=outcome["valid_count"],
+                    invalid_count=outcome["invalid_count"],
+                    valid_rate=outcome["valid_rate"],
+                    threshold=outcome["threshold"],
+                    is_valid=outcome["is_valid"],
+                    column_id=outcome["column_id"],
+                ))
 
-        return {"expression_results": evaluated, "scalar_results": scalar_results}
+        return ValidationResults(expression_results=evaluated, scalar_results=scalar_results)
 
     def notNull(self, column_id, threshold):
         return self.applyRateRule("not_null", pl.col(column_id).is_not_null(), threshold, column_id)

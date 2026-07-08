@@ -75,7 +75,7 @@ class TestAuditRun(PipelineTestCase):
         result = self.pipeline.run(self.ctx, self.input_config)
         self.assertIsNotNone(result.score.overall_score)
         self.assertIsNotNone(result.recommendations)
-        self.assertEqual(len(result.validation_results["expression_results"]), 2)
+        self.assertEqual(len(result.validation_results.expression_results), 2)
 
     def test_successful_run_is_recorded(self):
         self.pipeline.run(self.ctx, self.input_config)

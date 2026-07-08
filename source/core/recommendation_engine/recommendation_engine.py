@@ -45,39 +45,39 @@ class recommendationEngine:
         self.outlier_rate_threshold = outlier_rate_threshold
         self.confidence_threshold = confidence_threshold
 
-    def recommendFromValidation(self, validation_results: dict) -> list:
+    def recommendFromValidation(self, validation_results) -> list:
         """
         Generates recommendations from the results of the validation engine.
         Results carry the column they were evaluated on (when the rule targets
         one), so the recommendations are attributed per column; rules without a
         column (table-level checks) produce global recommendations.
-        @param validation_results : The dictionary returned by a validator's validate().
+        @param validation_results : The ValidationResults returned by a validator's validate().
         @return : A list of recommendations for the failed rules.
         @raise RecommendationError : If the recommendations cannot be generated.
         """
         try:
             recommendations = []
 
-            for result in validation_results.get("expression_results", []):
-                if result["is_valid"]:
+            for result in validation_results.expression_results:
+                if result.is_valid:
                     continue
-                valid_rate = float(result["valid_rate"])
+                valid_rate = float(result.valid_rate)
                 severity = recommendationSeverity.HIGH if valid_rate < 0.5 else recommendationSeverity.MEDIUM
                 recommendations.append(self.__ruleRecommendation(
-                    rule_name=result["rule_name"],
+                    rule_name=result.rule_name,
                     severity=severity,
-                    detail=f"{result['invalid_count']} invalid records ({valid_rate * 100:.1f}% valid, threshold {result['threshold'] * 100:.1f}%)",
-                    column=result.get("column_id"),
+                    detail=f"{result.invalid_count} invalid records ({valid_rate * 100:.1f}% valid, threshold {result.threshold * 100:.1f}%)",
+                    column=result.column_id,
                 ))
 
-            for result in validation_results.get("scalar_results", []):
-                if bool(result["result"]):
+            for result in validation_results.scalar_results:
+                if bool(result.result):
                     continue
                 recommendations.append(self.__ruleRecommendation(
-                    rule_name=result["rule_name"],
+                    rule_name=result.rule_name,
                     severity=recommendationSeverity.HIGH,
                     detail="check failed",
-                    column=result.get("column_id"),
+                    column=result.column_id,
                 ))
 
             return recommendations

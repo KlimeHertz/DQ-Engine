@@ -298,15 +298,15 @@ class TestValidate(unittest.TestCase):
     def test_single_rate_rule_in_expression_results(self):
         rules = [{"rule_name": "not_null", "column_id": "a", "threshold": 0.5}]
         result = self.validator.validate(parseRules(rules))
-        self.assertEqual(len(result["expression_results"]), 1)
-        self.assertEqual(result["expression_results"][0]["rule_name"], "not_null")
+        self.assertEqual(len(result.expression_results), 1)
+        self.assertEqual(result.expression_results[0].rule_name, "not_null")
 
     def test_scalar_rule_in_scalar_results(self):
         rules = [{"rule_name": "column_not_in_schema", "column_id": "z"}]
         result = self.validator.validate(parseRules(rules))
-        self.assertEqual(len(result["scalar_results"]), 1)
-        self.assertEqual(result["scalar_results"][0]["rule_name"], "column_not_in_schema")
-        self.assertTrue(result["scalar_results"][0]["result"])
+        self.assertEqual(len(result.scalar_results), 1)
+        self.assertEqual(result.scalar_results[0].rule_name, "column_not_in_schema")
+        self.assertTrue(result.scalar_results[0].result)
 
     def test_multiple_rate_rules_do_not_collide(self):
         # Regression test: applyRateRule previously aliased every expression
@@ -319,8 +319,8 @@ class TestValidate(unittest.TestCase):
             {"rule_name": "unique", "column_id": "a", "threshold": 0.5},
         ]
         result = self.validator.validate(parseRules(rules))
-        self.assertEqual(len(result["expression_results"]), 2)
-        rule_names = [r["rule_name"] for r in result["expression_results"]]
+        self.assertEqual(len(result.expression_results), 2)
+        rule_names = [r.rule_name for r in result.expression_results]
         self.assertEqual(rule_names, ["not_null", "unique"])
 
     def test_mixed_rate_and_scalar_rules(self):
@@ -329,13 +329,13 @@ class TestValidate(unittest.TestCase):
             {"rule_name": "column_not_in_schema", "column_id": "z"},
         ]
         result = self.validator.validate(parseRules(rules))
-        self.assertEqual(len(result["expression_results"]), 1)
-        self.assertEqual(len(result["scalar_results"]), 1)
+        self.assertEqual(len(result.expression_results), 1)
+        self.assertEqual(len(result.scalar_results), 1)
 
     def test_no_rules_returns_empty_results(self):
         result = self.validator.validate([])
-        self.assertEqual(result["expression_results"], [])
-        self.assertEqual(result["scalar_results"], [])
+        self.assertEqual(result.expression_results, [])
+        self.assertEqual(result.scalar_results, [])
 
     def test_repeated_rule_type_on_different_columns_both_present(self):
         # Regression test: results must not be keyed/collapsed by rule_name,
@@ -347,8 +347,8 @@ class TestValidate(unittest.TestCase):
             {"rule_name": "not_null", "column_id": "b", "threshold": 0.5},
         ]
         result = validator.validate(parseRules(rules))
-        self.assertEqual(len(result["expression_results"]), 2)
-        valid_counts = [r["valid_count"] for r in result["expression_results"]]
+        self.assertEqual(len(result.expression_results), 2)
+        valid_counts = [r.valid_count for r in result.expression_results]
         self.assertEqual(valid_counts, [1, 2])
 
 
@@ -369,7 +369,7 @@ class TestColumnAttribution(unittest.TestCase):
     def test_expression_result_carries_column_id(self):
         rules = [{"rule_name": "not_null", "column_id": "a", "threshold": 0.5}]
         result = self.validator.validate(parseRules(rules))
-        self.assertEqual(result["expression_results"][0]["column_id"], "a")
+        self.assertEqual(result.expression_results[0].column_id, "a")
 
     def test_same_rule_on_two_columns_is_distinguishable(self):
         rules = [
@@ -377,23 +377,23 @@ class TestColumnAttribution(unittest.TestCase):
             {"rule_name": "not_null", "column_id": "b", "threshold": 0.5},
         ]
         result = self.validator.validate(parseRules(rules))
-        columns = [r["column_id"] for r in result["expression_results"]]
+        columns = [r.column_id for r in result.expression_results]
         self.assertEqual(columns, ["a", "b"])
 
     def test_unique_combination_joins_column_ids(self):
         rules = [{"rule_name": "unique_combination", "column_ids": ["a", "b"], "threshold": 0.5}]
         result = self.validator.validate(parseRules(rules))
-        self.assertEqual(result["expression_results"][0]["column_id"], "a,b")
+        self.assertEqual(result.expression_results[0].column_id, "a,b")
 
     def test_scalar_result_carries_column_id(self):
         rules = [{"rule_name": "column_not_in_schema", "column_id": "z"}]
         result = self.validator.validate(parseRules(rules))
-        self.assertEqual(result["scalar_results"][0]["column_id"], "z")
+        self.assertEqual(result.scalar_results[0].column_id, "z")
 
     def test_scalar_multi_column_rule_joins_column_ids(self):
         rules = [{"rule_name": "schema_required_cols", "column_ids": ["a", "b"]}]
         result = self.validator.validate(parseRules(rules))
-        self.assertEqual(result["scalar_results"][0]["column_id"], "a,b")
+        self.assertEqual(result.scalar_results[0].column_id, "a,b")
 
 
 if __name__ == "__main__":

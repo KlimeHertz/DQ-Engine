@@ -5,21 +5,23 @@ from source.core.scoring_engine.types import dataQualityScore
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
 from source.core.validation_engine.rules import parseRules
+from source.core.validation_engine.types import RuleOutcome, ScalarOutcome, ValidationResults
 from source.core.inference_engine.types import InferredColumn
 from source.helpers.errors import ScoringError
 
 
-def expression_result(rule_name, valid_count, invalid_count, threshold):
+def expression_result(rule_name, valid_count, invalid_count, threshold, column_id=None):
     total = valid_count + invalid_count
     valid_rate = valid_count / total if total else 0.0
-    return {
-        "rule_name": rule_name,
-        "valid_count": valid_count,
-        "invalid_count": invalid_count,
-        "valid_rate": valid_rate,
-        "threshold": threshold,
-        "is_valid": valid_rate >= threshold,
-    }
+    return RuleOutcome(
+        rule_name=rule_name,
+        valid_count=valid_count,
+        invalid_count=invalid_count,
+        valid_rate=valid_rate,
+        threshold=threshold,
+        is_valid=valid_rate >= threshold,
+        column_id=column_id,
+    )
 
 
 class TestScoreValidation(unittest.TestCase):
@@ -27,45 +29,45 @@ class TestScoreValidation(unittest.TestCase):
         self.engine = scoringEngine()
 
     def test_perfect_expression_results_score_100(self):
-        results = {
-            "expression_results": [expression_result("not_null", 10, 0, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 10, 0, 0.9)],
+            scalar_results=[],
+        )
         scored = self.engine.scoreValidation(results)
         self.assertEqual(scored["score"], 100.0)
 
     def test_rule_score_is_valid_rate_times_100(self):
-        results = {
-            "expression_results": [expression_result("not_null", 8, 2, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 8, 2, 0.9)],
+            scalar_results=[],
+        )
         scored = self.engine.scoreValidation(results)
         rule = scored["rule_scores"][0]
         self.assertAlmostEqual(rule.score, 80.0)
         self.assertFalse(rule.passed)
 
     def test_scalar_results_score_100_or_0(self):
-        results = {
-            "expression_results": [],
-            "scalar_results": [
-                {"rule_name": "schema_required_cols", "result": True},
-                {"rule_name": "type_check", "result": False},
+        results = ValidationResults(
+            expression_results=[],
+            scalar_results=[
+                ScalarOutcome(rule_name="schema_required_cols", result=True),
+                ScalarOutcome(rule_name="type_check", result=False),
             ],
-        }
+        )
         scored = self.engine.scoreValidation(results)
         scores = {r.rule_name: r.score for r in scored["rule_scores"]}
         self.assertEqual(scores["schema_required_cols"], 100.0)
         self.assertEqual(scores["type_check"], 0.0)
 
     def test_rules_grouped_into_dimensions(self):
-        results = {
-            "expression_results": [
+        results = ValidationResults(
+            expression_results=[
                 expression_result("not_null", 10, 0, 0.9),
                 expression_result("regex", 10, 0, 0.9),
                 expression_result("unique", 10, 0, 0.9),
             ],
-            "scalar_results": [{"rule_name": "type_check", "result": True}],
-        }
+            scalar_results=[ScalarOutcome(rule_name="type_check", result=True)],
+        )
         scored = self.engine.scoreValidation(results)
         self.assertCountEqual(
             scored["dimension_scores"].keys(),
@@ -73,13 +75,13 @@ class TestScoreValidation(unittest.TestCase):
         )
 
     def test_dimension_score_averages_its_rules(self):
-        results = {
-            "expression_results": [
+        results = ValidationResults(
+            expression_results=[
                 expression_result("regex", 10, 0, 0.9),
                 expression_result("range", 5, 5, 0.9),
             ],
-            "scalar_results": [],
-        }
+            scalar_results=[],
+        )
         scored = self.engine.scoreValidation(results)
         validity = scored["dimension_scores"]["validity"]
         self.assertAlmostEqual(validity.score, 75.0)
@@ -88,22 +90,22 @@ class TestScoreValidation(unittest.TestCase):
         self.assertEqual(validity.failed_count, 1)
 
     def test_unknown_rule_falls_back_to_custom_dimension(self):
-        results = {
-            "expression_results": [],
-            "scalar_results": [{"rule_name": "my_special_rule", "result": True}],
-        }
+        results = ValidationResults(
+            expression_results=[],
+            scalar_results=[ScalarOutcome(rule_name="my_special_rule", result=True)],
+        )
         scored = self.engine.scoreValidation(results)
         self.assertIn("custom", scored["dimension_scores"])
 
     def test_weighted_score_uses_dimension_weights(self):
         engine = scoringEngine(dimension_weights={"completeness": 0.75, "validity": 0.25})
-        results = {
-            "expression_results": [
+        results = ValidationResults(
+            expression_results=[
                 expression_result("not_null", 10, 0, 0.9),   # completeness: 100
                 expression_result("regex", 0, 10, 0.9),      # validity: 0
             ],
-            "scalar_results": [],
-        }
+            scalar_results=[],
+        )
         scored = engine.scoreValidation(results)
         self.assertAlmostEqual(scored["score"], 75.0)
 
@@ -112,7 +114,7 @@ class TestScoreValidation(unittest.TestCase):
             self.engine.scoreValidation(None)
 
     def test_malformed_results_raise(self):
-        results = {"expression_results": [{"rule_name": "not_null"}], "scalar_results": []}
+        results = ValidationResults(expression_results=[{"rule_name": "not_null"}], scalar_results=[])
         with self.assertRaises(ScoringError):
             self.engine.scoreValidation(results)
 
@@ -198,10 +200,10 @@ class TestScoreInference(unittest.TestCase):
 class TestCompileScore(unittest.TestCase):
     def setUp(self):
         self.engine = scoringEngine()
-        self.validation_results = {
-            "expression_results": [expression_result("not_null", 9, 1, 0.8)],
-            "scalar_results": [{"rule_name": "type_check", "result": True}],
-        }
+        self.validation_results = ValidationResults(
+            expression_results=[expression_result("not_null", 9, 1, 0.8)],
+            scalar_results=[ScalarOutcome(rule_name="type_check", result=True)],
+        )
         self.schema = {
             "a": InferredColumn(type="Int64", confidence=1.0, comment="", total_count=4, valid_count=4),
         }
@@ -230,10 +232,10 @@ class TestCompileScore(unittest.TestCase):
         self.assertAlmostEqual(score.overall_score, expected)
 
     def test_failed_rules_collected(self):
-        results = {
-            "expression_results": [expression_result("not_null", 1, 9, 0.9)],
-            "scalar_results": [{"rule_name": "type_check", "result": False}],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 1, 9, 0.9)],
+            scalar_results=[ScalarOutcome(rule_name="type_check", result=False)],
+        )
         score = self.engine.compileScore(validation_results=results)
         self.assertCountEqual(score.failed_rules, ["not_null", "type_check"])
 
@@ -289,19 +291,18 @@ class TestRuleScoreColumnAttribution(unittest.TestCase):
         self.engine = scoringEngine()
 
     def test_expression_result_column_id_reaches_rule_score(self):
-        result = expression_result("not_null", 8, 2, 0.9)
-        result["column_id"] = "email"
-        scored = self.engine.scoreValidation({"expression_results": [result], "scalar_results": []})
+        result = expression_result("not_null", 8, 2, 0.9, column_id="email")
+        scored = self.engine.scoreValidation(ValidationResults(expression_results=[result], scalar_results=[]))
         self.assertEqual(scored["rule_scores"][0].column_id, "email")
 
     def test_scalar_result_column_id_reaches_rule_score(self):
-        scalar = {"rule_name": "type_check", "result": False, "column_id": "age"}
-        scored = self.engine.scoreValidation({"expression_results": [], "scalar_results": [scalar]})
+        scalar = ScalarOutcome(rule_name="type_check", result=False, column_id="age")
+        scored = self.engine.scoreValidation(ValidationResults(expression_results=[], scalar_results=[scalar]))
         self.assertEqual(scored["rule_scores"][0].column_id, "age")
 
     def test_missing_column_id_defaults_to_none(self):
         result = expression_result("not_null", 8, 2, 0.9)
-        scored = self.engine.scoreValidation({"expression_results": [result], "scalar_results": []})
+        scored = self.engine.scoreValidation(ValidationResults(expression_results=[result], scalar_results=[]))
         self.assertIsNone(scored["rule_scores"][0].column_id)
 
     def test_column_attribution_from_real_validator(self):

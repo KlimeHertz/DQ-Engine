@@ -6,21 +6,23 @@ from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
 from source.core.validation_engine.rules import parseRules
+from source.core.validation_engine.types import RuleOutcome, ScalarOutcome, ValidationResults
 from source.core.inference_engine.types import InferredColumn
 from source.helpers.errors import RecommendationError
 
 
-def expression_result(rule_name, valid_count, invalid_count, threshold):
+def expression_result(rule_name, valid_count, invalid_count, threshold, column_id=None):
     total = valid_count + invalid_count
     valid_rate = valid_count / total if total else 0.0
-    return {
-        "rule_name": rule_name,
-        "valid_count": valid_count,
-        "invalid_count": invalid_count,
-        "valid_rate": valid_rate,
-        "threshold": threshold,
-        "is_valid": valid_rate >= threshold,
-    }
+    return RuleOutcome(
+        rule_name=rule_name,
+        valid_count=valid_count,
+        invalid_count=invalid_count,
+        valid_rate=valid_rate,
+        threshold=threshold,
+        is_valid=valid_rate >= threshold,
+        column_id=column_id,
+    )
 
 
 class TestRecommendFromValidation(unittest.TestCase):
@@ -28,40 +30,40 @@ class TestRecommendFromValidation(unittest.TestCase):
         self.engine = recommendationEngine()
 
     def test_passing_rules_produce_no_recommendations(self):
-        results = {
-            "expression_results": [expression_result("not_null", 10, 0, 0.9)],
-            "scalar_results": [{"rule_name": "type_check", "result": True}],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 10, 0, 0.9)],
+            scalar_results=[ScalarOutcome(rule_name="type_check", result=True)],
+        )
         self.assertEqual(self.engine.recommendFromValidation(results), [])
 
     def test_failed_expression_rule_produces_recommendation(self):
-        results = {
-            "expression_results": [expression_result("not_null", 8, 2, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 8, 2, 0.9)],
+            scalar_results=[],
+        )
         recommendations = self.engine.recommendFromValidation(results)
         self.assertEqual(len(recommendations), 1)
         self.assertIn("not_null", recommendations[0].message)
         self.assertIsNone(recommendations[0].column)
 
     def test_severity_high_when_valid_rate_below_half(self):
-        results = {
-            "expression_results": [
+        results = ValidationResults(
+            expression_results=[
                 expression_result("regex", 2, 8, 0.9),
                 expression_result("range", 8, 2, 0.9),
             ],
-            "scalar_results": [],
-        }
+            scalar_results=[],
+        )
         recommendations = self.engine.recommendFromValidation(results)
         severities = {r.message.split("'")[1]: r.severity for r in recommendations}
         self.assertEqual(severities["regex"], "HIGH")
         self.assertEqual(severities["range"], "MEDIUM")
 
     def test_failed_scalar_rule_is_high_severity(self):
-        results = {
-            "expression_results": [],
-            "scalar_results": [{"rule_name": "schema_required_cols", "result": False}],
-        }
+        results = ValidationResults(
+            expression_results=[],
+            scalar_results=[ScalarOutcome(rule_name="schema_required_cols", result=False)],
+        )
         recommendations = self.engine.recommendFromValidation(results)
         self.assertEqual(recommendations[0].severity, "HIGH")
         self.assertEqual(recommendations[0].dimension, "schema")
@@ -166,20 +168,20 @@ class TestRecommendFromScore(unittest.TestCase):
         self.scorer = scoringEngine()
 
     def test_poor_grade_produces_global_recommendation(self):
-        results = {
-            "expression_results": [expression_result("not_null", 1, 9, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 1, 9, 0.9)],
+            scalar_results=[],
+        )
         score = self.scorer.compileScore(validation_results=results)
         recommendations = self.engine.recommendFromScore(score)
         messages = " ".join(r.message for r in recommendations["global_recommendations"])
         self.assertIn("Overall data quality is poor", messages)
 
     def test_weak_dimension_produces_global_recommendation(self):
-        results = {
-            "expression_results": [expression_result("unique", 5, 5, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("unique", 5, 5, 0.9)],
+            scalar_results=[],
+        )
         score = self.scorer.compileScore(validation_results=results)
         recommendations = self.engine.recommendFromScore(score)
         dimensions = [r.dimension for r in recommendations["global_recommendations"]]
@@ -192,10 +194,10 @@ class TestRecommendFromScore(unittest.TestCase):
         self.assertIn("a", recommendations["column_recommendations"])
 
     def test_good_score_produces_no_recommendations(self):
-        results = {
-            "expression_results": [expression_result("not_null", 10, 0, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 10, 0, 0.9)],
+            scalar_results=[],
+        )
         score = self.scorer.compileScore(validation_results=results)
         recommendations = self.engine.recommendFromScore(score)
         self.assertEqual(recommendations["global_recommendations"], [])
@@ -216,18 +218,18 @@ class TestCompileRecommendations(unittest.TestCase):
             self.engine.compileRecommendations()
 
     def test_returns_recommendation_report(self):
-        results = {
-            "expression_results": [expression_result("not_null", 8, 2, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 8, 2, 0.9)],
+            scalar_results=[],
+        )
         report = self.engine.compileRecommendations(validation_results=results)
         self.assertIsInstance(report, recommendationReport)
 
     def test_validation_failures_are_global(self):
-        results = {
-            "expression_results": [expression_result("not_null", 8, 2, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 8, 2, 0.9)],
+            scalar_results=[],
+        )
         report = self.engine.compileRecommendations(validation_results=results)
         self.assertEqual(report.column_recommendations, {})
         self.assertEqual(len(report.global_recommendations), 1)
@@ -244,20 +246,20 @@ class TestCompileRecommendations(unittest.TestCase):
         self.assertIn("b", report.column_recommendations)
 
     def test_failed_rules_from_score_when_validation_absent(self):
-        results = {
-            "expression_results": [expression_result("not_null", 1, 9, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 1, 9, 0.9)],
+            scalar_results=[],
+        )
         score = self.scorer.compileScore(validation_results=results)
         report = self.engine.compileRecommendations(score=score)
         messages = " ".join(r.message for r in report.global_recommendations)
         self.assertIn("not_null", messages)
 
     def test_no_duplicate_rule_recommendations_when_both_given(self):
-        results = {
-            "expression_results": [expression_result("not_null", 8, 2, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 8, 2, 0.9)],
+            scalar_results=[],
+        )
         score = self.scorer.compileScore(validation_results=results)
         report = self.engine.compileRecommendations(score=score, validation_results=results)
         rule_recs = [r for r in report.global_recommendations if "Rule 'not_null'" in r.message]
@@ -272,10 +274,10 @@ class TestCompileRecommendations(unittest.TestCase):
             self.assertEqual(severities, sorted(severities))
 
     def test_to_dict_is_serializable(self):
-        results = {
-            "expression_results": [expression_result("not_null", 8, 2, 0.9)],
-            "scalar_results": [],
-        }
+        results = ValidationResults(
+            expression_results=[expression_result("not_null", 8, 2, 0.9)],
+            scalar_results=[],
+        )
         report = self.engine.compileRecommendations(validation_results=results)
         as_dict = report.toDict()
         self.assertIsInstance(as_dict, dict)
@@ -321,10 +323,8 @@ class TestValidationRecommendationColumnAttribution(unittest.TestCase):
         self.engine = recommendationEngine()
 
     def _failed_result(self, column_id=None):
-        result = expression_result("not_null", 8, 2, 0.9)
-        if column_id is not None:
-            result["column_id"] = column_id
-        return {"expression_results": [result], "scalar_results": []}
+        result = expression_result("not_null", 8, 2, 0.9, column_id=column_id)
+        return ValidationResults(expression_results=[result], scalar_results=[])
 
     def test_recommendation_carries_the_rule_column(self):
         recommendations = self.engine.recommendFromValidation(self._failed_result("email"))
@@ -345,19 +345,19 @@ class TestValidationRecommendationColumnAttribution(unittest.TestCase):
         self.assertTrue(any("not_null" in m for m in rule_messages))
 
     def test_compile_keeps_table_level_rules_global(self):
-        results = {
-            "expression_results": [],
-            "scalar_results": [{"rule_name": "column_order_check", "result": False}],
-        }
+        results = ValidationResults(
+            expression_results=[],
+            scalar_results=[ScalarOutcome(rule_name="column_order_check", result=False)],
+        )
         report = self.engine.compileRecommendations(validation_results=results)
         self.assertEqual(report.column_recommendations, {})
         self.assertEqual(len(report.global_recommendations), 1)
 
     def test_failed_scalar_rule_with_column_is_attributed(self):
-        results = {
-            "expression_results": [],
-            "scalar_results": [{"rule_name": "type_check", "result": False, "column_id": "age"}],
-        }
+        results = ValidationResults(
+            expression_results=[],
+            scalar_results=[ScalarOutcome(rule_name="type_check", result=False, column_id="age")],
+        )
         report = self.engine.compileRecommendations(validation_results=results)
         self.assertIn("age", report.column_recommendations)
 
