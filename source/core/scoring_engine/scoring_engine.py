@@ -104,20 +104,14 @@ class scoringEngine:
         @raise ScoringError : If the profile cannot be scored.
         """
         try:
-            statistics = profile["statistic"]
-            columns = [col for col in profile if col not in ("statistic", "column_statistics")]
-            null_idx = statistics.index("null_percentage")
-            count_idx = statistics.index("count")
-            outlier_idx = statistics.index("outlier_count") if "outlier_count" in statistics else None
-
             column_scores = {}
-            for col in columns:
-                completeness = 100.0 - float(profile[col][null_idx])
+            for col, column_profile in profile.columns.items():
+                completeness = 100.0 - float(column_profile.null_percentage)
                 parts = [completeness]
 
-                if outlier_idx is not None and profile[col][outlier_idx] is not None:
-                    count = float(profile[col][count_idx])
-                    outlier_rate = float(profile[col][outlier_idx]) / count if count > 0 else 0.0
+                if column_profile.outlier_count is not None:
+                    count = float(column_profile.count)
+                    outlier_rate = float(column_profile.outlier_count) / count if count > 0 else 0.0
                     parts.append((1.0 - outlier_rate) * 100.0)
 
                 column_scores[col] = sum(parts) / len(parts)

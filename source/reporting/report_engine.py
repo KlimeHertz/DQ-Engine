@@ -300,30 +300,25 @@ class reportEngine:
         )
         return self.__card("Column quality", table, count=len(rows))
 
-    def __profileSection(self, profile: dict) -> str:
+    def __profileSection(self, profile) -> str:
         """
         Builds the profiling statistics section from the profiling engine output.
-        @param profile : The dictionary returned by profilingEngine.profileData().
+        @param profile : The DatasetProfile returned by profilingEngine.profileData().
         @return : The section HTML, or an empty string when there is nothing to show.
         """
-        statistics = profile.get("statistic", [])
-        columns = [col for col in profile if col not in ("statistic", "column_statistics")]
-        if not statistics or not columns:
+        if profile is None or not profile.columns:
             return ""
 
-        present = [(stat, label) for stat, label in self.PROFILE_STATISTICS if stat in statistics]
-        indexes = {stat: statistics.index(stat) for stat, _ in present}
-
         rows = []
-        for col in columns:
+        for col, column_profile in profile.columns.items():
             cells = [f'<td class="name">{escape(str(col))}</td>']
-            for stat, _ in present:
-                value = profile[col][indexes[stat]]
+            for stat, _ in self.PROFILE_STATISTICS:
+                value = column_profile.statistic(stat)
                 cells.append(f'<td class="num">{self.__fmt(value)}</td>')
             rows.append(f"<tr>{''.join(cells)}</tr>")
 
         table = self.__table(
-            ["Column"] + [('num', label) for _, label in present],
+            ["Column"] + [('num', label) for _, label in self.PROFILE_STATISTICS],
             rows,
         )
         return self.__card("Profiling statistics", table, count=len(rows))

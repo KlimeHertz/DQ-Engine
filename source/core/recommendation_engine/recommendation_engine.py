@@ -92,19 +92,12 @@ class recommendationEngine:
         @raise RecommendationError : If the recommendations cannot be generated.
         """
         try:
-            statistics = profile["statistic"]
-            columns = [col for col in profile if col not in ("statistic", "column_statistics")]
-            null_idx = statistics.index("null_percentage")
-            count_idx = statistics.index("count")
-            distinct_idx = statistics.index("distinct_count")
-            outlier_idx = statistics.index("outlier_count") if "outlier_count" in statistics else None
-
             column_recommendations = {}
-            for col in columns:
+            for col, column_profile in profile.columns.items():
                 recommendations = []
-                null_pct = float(profile[col][null_idx])
-                count = float(profile[col][count_idx])
-                distinct = float(profile[col][distinct_idx])
+                null_pct = float(column_profile.null_percentage)
+                count = float(column_profile.count)
+                distinct = float(column_profile.distinct_count)
 
                 if null_pct >= 100.0:
                     recommendations.append(recommendation(
@@ -125,8 +118,8 @@ class recommendationEngine:
                         suggested_rule={"rule_name": "not_null", "column_id": col, "threshold": 0.95},
                     ))
 
-                if outlier_idx is not None and profile[col][outlier_idx] is not None and count > 0:
-                    outliers = float(profile[col][outlier_idx])
+                if column_profile.outlier_count is not None and count > 0:
+                    outliers = float(column_profile.outlier_count)
                     if outliers / count > self.outlier_rate_threshold:
                         recommendations.append(recommendation(
                             message=f"Column '{col}' has {int(outliers)} outliers (|z-score| > 3); review them and consider capping or a range rule.",

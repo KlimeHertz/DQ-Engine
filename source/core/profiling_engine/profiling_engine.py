@@ -1,6 +1,7 @@
 import polars as pl
 
 from source.helpers.errors import DQEngineError, ProfilingError
+from source.core.profiling_engine.types import ColumnProfile, DatasetProfile
 
 
 class profilingEngine:
@@ -10,48 +11,61 @@ class profilingEngine:
     def __init__(self):
         self.z_scores = {}
 
-    def profileData(self, data: pl.DataFrame) -> dict:
+    def profileData(self, data: pl.DataFrame) -> DatasetProfile:
         """
-        Profiles the provided data.
+        Profiles the provided data. describe() stays internal to this engine —
+        consumers get a DatasetProfile with one ColumnProfile per column.
         @param data : The data to profile.
-        @return : A dictionary containing profiling results.
+        @return : The DatasetProfile of the data.
         @raise ProfilingError : If the DataFrame is empty or the profiling fails.
         """
         try:
             if data.height == 0:
                 raise ProfilingError("Cannot profile an empty DataFrame.")
 
-            result = data.describe().to_dict(as_series=False)
-
+            described = data.describe().to_dict(as_series=False)
+            index = {name: i for i, name in enumerate(described["statistic"])}
             null_counts = data.null_count()
-            result["statistic"].append("null_percentage")
-            for col in data.columns:
-                result[col].append(null_counts[col][0] / data.height * 100)
-
-            result["statistic"].append("distinct_count")
-            for col in data.columns:
-                result[col].append(float(data[col].n_unique()))
-
-            # Dataset-level statistic: the number of fully-unique rows. It is
-            # repeated for every column (the profile is column-oriented); the
-            # per-column notion of uniqueness is "distinct_count" above.
-            unique_row_count = float(data.is_unique().sum())
-            result["statistic"].append("unique_row_count")
-            for col in data.columns:
-                result[col].append(unique_row_count)
 
             for col in data.columns:
                 if data[col].dtype in [pl.Int64, pl.Float64]:
                     self.z_scores[col] = self.z_score(data, col)
 
-            result["statistic"].append("outlier_count")
+            columns = {}
             for col in data.columns:
-                if col in self.z_scores:
-                    result[col].append(float((self.z_scores[col].abs() > 3).sum()))
-                else:
-                    result[col].append(None)
+                values = described[col]
 
-            return result
+                def stat(name):
+                    return values[index[name]] if name in index else None
+
+                outlier_count = None
+                if col in self.z_scores:
+                    outlier_count = float((self.z_scores[col].abs() > 3).sum())
+
+                columns[col] = ColumnProfile(
+                    name=col,
+                    dtype=str(data[col].dtype),
+                    count=stat("count"),
+                    null_count=stat("null_count"),
+                    null_percentage=null_counts[col][0] / data.height * 100,
+                    distinct_count=float(data[col].n_unique()),
+                    mean=stat("mean"),
+                    std=stat("std"),
+                    min=stat("min"),
+                    q25=stat("25%"),
+                    median=stat("50%"),
+                    q75=stat("75%"),
+                    max=stat("max"),
+                    outlier_count=outlier_count,
+                )
+
+            return DatasetProfile(
+                row_count=data.height,
+                # rows that are fully unique across all columns; the per-column
+                # notion of uniqueness is each column's distinct_count
+                unique_row_count=float(data.is_unique().sum()),
+                columns=columns,
+            )
         except DQEngineError:
             raise
         except Exception as e:

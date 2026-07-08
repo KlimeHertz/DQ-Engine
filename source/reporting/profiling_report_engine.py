@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from html import escape
 from typing import Optional
 
+from source.core.profiling_engine.types import DatasetProfile
 from source.helpers.errors import DQEngineError, ReportGenerationError
 from source.reporting.template import renderPage
 
@@ -57,7 +58,7 @@ class profilingReportEngine:
         @raise ReportGenerationError : If the profile is missing or malformed, or the generation fails.
         """
         try:
-            if not isinstance(profile, dict) or not profile.get("statistic") or not self.__columns(profile):
+            if not isinstance(profile, DatasetProfile) or not profile.columns:
                 raise ReportGenerationError("A non-empty profiling result is required to generate a report.")
 
             generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -135,7 +136,7 @@ class profilingReportEngine:
             completeness = (cells - total_nulls) / cells * 100 if cells else None
 
         duplicates = None
-        unique_rows = self.__asFloat(self.__value(profile, columns[0], "unique_row_count"))
+        unique_rows = self.__asFloat(profile.unique_row_count)
         if rows is not None and unique_rows is not None:
             duplicates = rows - unique_rows
 
@@ -182,9 +183,6 @@ class profilingReportEngine:
         @param profile : The dictionary returned by profilingEngine.profileData().
         @return : The section HTML, or an empty string when the null statistics are absent.
         """
-        if "null_percentage" not in profile.get("statistic", []):
-            return ""
-
         rows = []
         columns = self.__columns(profile)
         ordered = sorted(columns, key=lambda c: -(self.__asFloat(self.__value(profile, c, "null_percentage")) or 0.0))
@@ -215,8 +213,7 @@ class profilingReportEngine:
         @param profile : The dictionary returned by profilingEngine.profileData().
         @return : The section HTML.
         """
-        statistics = profile.get("statistic", [])
-        present = [(stat, label) for stat, label in self.STATISTICS if stat in statistics]
+        present = self.STATISTICS
 
         rows = []
         for col in self.__columns(profile):
@@ -235,39 +232,31 @@ class profilingReportEngine:
     # Components
     # ------------------------------------------------------------------
 
-    def __columns(self, profile: dict) -> list:
+    def __columns(self, profile: DatasetProfile) -> list:
         """
-        Lists the profiled column names, skipping the bookkeeping keys.
-        @param profile : The dictionary returned by profilingEngine.profileData().
+        Lists the profiled column names.
+        @param profile : The DatasetProfile returned by profilingEngine.profileData().
         @return : The column names.
         """
-        return [col for col in profile if col not in ("statistic", "column_statistics")]
+        return list(profile.columns)
 
-    def __value(self, profile: dict, column: str, statistic: str):
+    def __value(self, profile: DatasetProfile, column: str, statistic: str):
         """
         Reads one statistic value for one column.
-        @param profile : The dictionary returned by profilingEngine.profileData().
+        @param profile : The DatasetProfile returned by profilingEngine.profileData().
         @param column : The column to read.
-        @param statistic : The statistic name as listed in profile["statistic"].
+        @param statistic : The describe()-style statistic name.
         @return : The value, or None when the statistic is absent.
         """
-        statistics = profile.get("statistic", [])
-        if statistic not in statistics:
-            return None
-        return profile[column][statistics.index(statistic)]
+        return profile.columns[column].statistic(statistic)
 
-    def __rowCount(self, profile: dict) -> Optional[float]:
+    def __rowCount(self, profile: DatasetProfile) -> Optional[float]:
         """
-        Derives the dataset row count from the first column's non-null and null counts.
-        @param profile : The dictionary returned by profilingEngine.profileData().
-        @return : The row count, or None when it cannot be derived.
+        Reads the dataset row count.
+        @param profile : The DatasetProfile returned by profilingEngine.profileData().
+        @return : The row count.
         """
-        columns = self.__columns(profile)
-        count = self.__asFloat(self.__value(profile, columns[0], "count"))
-        null_count = self.__asFloat(self.__value(profile, columns[0], "null_count"))
-        if count is None:
-            return None
-        return count + (null_count or 0.0)
+        return float(profile.row_count)
 
     def __asFloat(self, value) -> Optional[float]:
         """

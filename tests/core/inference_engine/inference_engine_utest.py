@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import polars as pl
 from source.core.inference_engine.inference_engine import InferenceEngine, inferedColumnType
+from source.core.profiling_engine import profilingEngine
 from source.helpers.errors import DQEngineError, InferenceError
 
 
@@ -318,12 +319,14 @@ class TestInferConstraintsReusesProfile(unittest.TestCase):
         df = pl.DataFrame({"a": [1, 2, 3]})
         engine = InferenceEngine(df)
         schema = engine.inferSchema(df)
-        profile = {"statistic": ["count"], "a": [3.0]}
+        profile = profilingEngine().profileData(df)
         with patch("source.core.inference_engine.inference_engine.profilingEngine") as mock_profiler:
             result_profile, constraints = engine.inferConstraints(df, schema, profile=profile)
         mock_profiler.assert_not_called()
         # the given profile is the one extended and returned
-        self.assertIn("column_statistics", result_profile)
+        self.assertIs(result_profile, profile)
+        self.assertEqual(result_profile.columns["a"].min_value, 1)
+        self.assertEqual(result_profile.columns["a"].max_value, 3)
         self.assertIn("a", constraints)
 
     def test_without_profile_still_profiles_internally(self):
@@ -331,7 +334,7 @@ class TestInferConstraintsReusesProfile(unittest.TestCase):
         engine = InferenceEngine(df)
         schema = engine.inferSchema(df)
         profile, constraints = engine.inferConstraints(df, schema)
-        self.assertIn("column_statistics", profile)
+        self.assertEqual(profile.columns["a"].min_value, 1)
         self.assertIn("a", constraints)
 
 

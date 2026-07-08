@@ -1,11 +1,12 @@
 import unittest
 import polars as pl
 from source.core.profiling_engine.profiling_engine import profilingEngine
+from source.core.profiling_engine.types import ColumnProfile, DatasetProfile
 from source.helpers.errors import ProfilingError
 
 
-def stat_value(result: dict, column: str, statistic: str):
-    return result[column][result["statistic"].index(statistic)]
+def stat_value(result: DatasetProfile, column: str, statistic: str):
+    return result.columns[column].statistic(statistic)
 
 
 class TestProfilingEngineInit(unittest.TestCase):
@@ -156,42 +157,46 @@ class TestProfileData(unittest.TestCase):
     def setUp(self):
         self.engine = profilingEngine()
 
-    def test_returns_dict_for_valid_dataframe(self):
+    def test_returns_dataset_profile(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         result = self.engine.profileData(df)
-        self.assertIsInstance(result, dict)
+        self.assertIsInstance(result, DatasetProfile)
+        self.assertIsInstance(result.columns["x"], ColumnProfile)
 
-    def test_result_contains_statistic_key(self):
-        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
+    def test_one_column_profile_per_column(self):
+        df = pl.DataFrame({"a": [1.0], "b": ["x"]})
         result = self.engine.profileData(df)
-        self.assertIn("statistic", result)
+        self.assertEqual(list(result.columns), ["a", "b"])
 
-    def test_result_contains_null_percentage_row(self):
+    def test_row_count_matches_data(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         result = self.engine.profileData(df)
-        self.assertIn("null_percentage", result["statistic"])
+        self.assertEqual(result.row_count, 3)
 
-    def test_result_contains_distinct_count_row(self):
+    def test_column_profile_carries_name_and_dtype(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         result = self.engine.profileData(df)
-        self.assertIn("distinct_count", result["statistic"])
+        self.assertEqual(result.columns["x"].name, "x")
+        self.assertEqual(result.columns["x"].dtype, "Float64")
 
-    def test_result_contains_unique_row_count_row(self):
+    def test_describe_statistics_are_carried_over(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
-        result = self.engine.profileData(df)
-        self.assertIn("unique_row_count", result["statistic"])
+        col = self.engine.profileData(df).columns["x"]
+        self.assertEqual(float(col.count), 3.0)
+        self.assertEqual(float(col.mean), 2.0)
+        self.assertEqual(float(col.min), 1.0)
+        self.assertEqual(float(col.max), 3.0)
+        self.assertEqual(float(col.median), 2.0)
 
     def test_misleading_unique_count_name_is_gone(self):
         # §2.2: the row-level statistic used to be named "unique_count", which
-        # read as a per-column figure next to "distinct_count"
+        # read as a per-column figure next to "distinct_count"; it is now the
+        # dataset-level DatasetProfile.unique_row_count
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         result = self.engine.profileData(df)
-        self.assertNotIn("unique_count", result["statistic"])
-
-    def test_outlier_count_row_present(self):
-        df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
-        result = self.engine.profileData(df)
-        self.assertIn("outlier_count", result["statistic"])
+        self.assertFalse(hasattr(result.columns["x"], "unique_count"))
+        self.assertFalse(hasattr(result.columns["x"], "unique_row_count"))
+        self.assertTrue(hasattr(result, "unique_row_count"))
 
     def test_outlier_count_value_present_for_float_column(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
@@ -248,26 +253,24 @@ class TestProfileData(unittest.TestCase):
     def test_unique_row_count_is_float(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         result = self.engine.profileData(df)
-        self.assertIsInstance(stat_value(result, "x", "unique_row_count"), float)
+        self.assertIsInstance(result.unique_row_count, float)
 
     def test_unique_row_count_all_unique_rows(self):
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         result = self.engine.profileData(df)
-        self.assertEqual(stat_value(result, "x", "unique_row_count"), 3)
+        self.assertEqual(result.unique_row_count, 3)
 
     def test_unique_row_count_with_duplicate_rows(self):
         df = pl.DataFrame({"x": [1.0, 1.0, 3.0]})
         result = self.engine.profileData(df)
         # Only the row with x=3 is unique; the two x=1 rows are duplicates
-        self.assertEqual(stat_value(result, "x", "unique_row_count"), 1)
+        self.assertEqual(result.unique_row_count, 1)
 
-    def test_unique_row_count_is_dataset_level_same_for_all_columns(self):
+    def test_unique_row_count_considers_all_columns(self):
+        # rows duplicated in one column are still unique as whole rows
         df = pl.DataFrame({"a": [1.0, 1.0, 3.0], "b": [4.0, 5.0, 6.0]})
         result = self.engine.profileData(df)
-        self.assertEqual(
-            stat_value(result, "a", "unique_row_count"),
-            stat_value(result, "b", "unique_row_count"),
-        )
+        self.assertEqual(result.unique_row_count, 3)
 
     def test_outlier_count_detects_outlier(self):
         # 15 tightly clustered points + 1 extreme outlier — z(1000) ≈ 3.75

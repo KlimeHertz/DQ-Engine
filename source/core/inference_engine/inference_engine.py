@@ -201,33 +201,28 @@ class InferenceEngine:
         except Exception as e:
             raise InferenceError(f"Failed to infer constraints: {e}") from e
 
-    def __extendProfileWithStats(self, profile: dict, statistics: dict, inferedSchema: dict) -> dict:
+    def __extendProfileWithStats(self, profile, statistics: dict, inferedSchema: dict):
         """
-        Extends the provided profile with per-column statistics.
-        @param profile : The profile to extend.
+        Extends the profile's ColumnProfile objects with the extra per-column
+        statistics computed by the constraint inference (lengths, value bounds,
+        empty counts).
+        @param profile : The DatasetProfile to extend.
         @param statistics : The statistics to add to the profile.
         @param inferedSchema : The inferred schema, used to know which extra statistics apply to each column.
         @return : The extended profile.
         """
         try:
-            profile["column_statistics"] = {}
             for column, column_schema in inferedSchema.items():
-                column_stats = {
-                    "null_count": statistics.get(f"{column}_null_count"),
-                    "unique_count": statistics.get(f"{column}_unique_count"),
-                }
+                column_profile = profile.columns.get(column)
+                if column_profile is None:
+                    continue
                 if column_schema["type"] in ["String"]:
-                    column_stats.update({
-                        "min_length": statistics.get(f"{column}_min_length"),
-                        "max_length": statistics.get(f"{column}_max_length"),
-                        "empty_count": statistics.get(f"{column}_empty_count")
-                    })
+                    column_profile.min_length = statistics.get(f"{column}_min_length")
+                    column_profile.max_length = statistics.get(f"{column}_max_length")
+                    column_profile.empty_count = statistics.get(f"{column}_empty_count")
                 if column_schema["type"] in ["Date", "Datetime", "Int64", "Float64"]:
-                    column_stats.update({
-                        "min_value": statistics.get(f"{column}_min_value"),
-                        "max_value": statistics.get(f"{column}_max_value")
-                    })
-                profile["column_statistics"][column] = column_stats
+                    column_profile.min_value = statistics.get(f"{column}_min_value")
+                    column_profile.max_value = statistics.get(f"{column}_max_value")
             return profile
         except Exception as e:
             raise InferenceError(f"Failed to extend profile with statistics: {e}") from e
