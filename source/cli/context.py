@@ -85,6 +85,18 @@ class context:
         """
         self.runId = runId
 
+    def newRun(self) -> str:
+        """
+        Starts a new run on this context. Every audit/profile invocation must
+        call this so it gets its own run id — and therefore its own report,
+        JSON results and log files — instead of overwriting the previous
+        run's. The context's identity in the database (its original run_id
+        column) is not touched.
+        @return : The new run id.
+        """
+        self.runId = str(uuid.uuid4())
+        return self.runId
+
     def getResult(self) -> bool:
         """
         public

@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import shutil
@@ -133,6 +134,56 @@ class TestAuditRun(PipelineTestCase):
     def test_dataset_name_falls_back_to_project_for_non_file_sources(self):
         result = self.pipeline.run(self.ctx, {"type": "sqlite", "connection_uri": "sqlite://x", "query": "SELECT 1"})
         self.assertEqual(result.dataset_name, "proj")
+
+
+class TestAuditJsonResults(PipelineTestCase):
+    """The audit run writes a machine-readable JSON counterpart of the HTML report."""
+
+    def test_json_results_file_is_written(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertTrue(os.path.exists(result.json_report_path))
+        self.assertEqual(os.path.basename(result.json_report_path), "data_quality_report_run-1.json")
+        self.assertEqual(os.path.dirname(result.json_report_path), self.tmpdir)
+
+    def test_json_results_carry_the_full_audit_result(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        with open(result.json_report_path, encoding="utf-8") as f:
+            payload = json.load(f)
+
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["run_id"], "run-1")
+        self.assertEqual(payload["dataset_name"], "data.csv")
+        self.assertEqual(payload["row_count"], 4)
+        self.assertEqual(payload["column_count"], 2)
+        # every stage's output is present and structured
+        self.assertEqual(payload["score"]["overall_score"], result.score.overall_score)
+        self.assertEqual(len(payload["validation_results"]["expression_results"]), 2)
+        self.assertEqual(payload["validation_results"]["expression_results"][0]["rule_name"], "not_null")
+        self.assertIn("age", payload["profile"]["columns"])
+        self.assertIn("age", payload["inferred_schema"])
+        self.assertIn("column_recommendations", payload["recommendations"])
+        self.assertIn("age", payload["constraints"])
+        # the path field is self-referential and stripped from the payload
+        self.assertNotIn("json_report_path", payload)
+
+    def test_json_results_serialize_non_native_types(self):
+        # dates in a column's min/max must not break serialization
+        self.mock_factory.get_connector.return_value.load.return_value = pl.DataFrame({
+            "age": [25, 30, None, 45],
+            "name": ["ada", "grace", "linus", None],
+            "born": pl.Series([datetime.date(1990, 1, 1), datetime.date(1985, 6, 15),
+                               datetime.date(2000, 12, 31), None]),
+        })
+        result = self.pipeline.run(self.ctx, self.input_config)
+        with open(result.json_report_path, encoding="utf-8") as f:
+            payload = json.load(f)
+        self.assertIn("born", payload["profile"]["columns"])
+
+    def test_failed_run_writes_no_json_results(self):
+        self.mock_factory.get_connector.return_value.load.side_effect = CSVReadError("bad file")
+        with self.assertRaises(CSVReadError):
+            self.pipeline.run(self.ctx, self.input_config)
+        self.assertFalse(os.path.exists(os.path.join(self.tmpdir, "data_quality_report_run-1.json")))
 
 
 class TestInferenceWiring(PipelineTestCase):

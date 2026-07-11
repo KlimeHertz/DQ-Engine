@@ -67,11 +67,14 @@ Nothing downstream can react without a human opening the file.
 
 1. **`--fail-under <score>`** on `audit`: non-zero exit when the overall score is below the gate.
    This is the feature that makes the tool usable as a CI/pipeline quality gate at all.
-2. **`--output json`** (alongside the HTML): the full `AuditResult` — scores, per-rule outcomes
-   with columns, recommendations — as a stable, versioned JSON schema for dashboards, tickets
-   and alerting. The typed dataclasses make this mostly `asdict()` plus schema discipline.
-3. **Structured logging** (JSON lines option) with the run id on every record, so a scheduler's
-   log collector can correlate runs.
+2. ~~JSON results output~~ *(done 2026-07-11)* — every audit writes
+   `data_quality_report_<run-id>.json`: the full `AuditResult` (scores, per-rule outcomes with
+   columns, recommendations, profile, inferred schema, constraints) with a `schema_version`
+   field, alongside the HTML.
+3. ~~Structured logging~~ *(done 2026-07-11)* — every audit/profile run writes
+   `log_<run-id>.json` (JSON Lines: timestamp, level, logger, run id, message, traceback), and
+   each invocation now gets a genuinely fresh run id, so history, reports and logs are per-run
+   instead of overwriting per-context.
 4. **Distinct exit codes** for "gate failed" vs "engine error" vs "config error", documented.
 
 ### 2.3 Engineering infrastructure: CI, platforms, releases

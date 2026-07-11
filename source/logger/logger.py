@@ -1,3 +1,4 @@
+import json
 import logging
 import logging.handlers
 import os
@@ -9,6 +10,24 @@ _RUN_FORMAT  = "%(asctime)s [%(levelname)-8s] %(name)s [run=%(run_id)s] | %(mess
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 _configured = False
+
+
+class _JsonLineFormatter(logging.Formatter):
+    """
+    Formats each record as one JSON object per line (JSON Lines), so the
+    per-run log file is machine-parseable line by line.
+    """
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "timestamp": self.formatTime(record, _DATE_FORMAT),
+            "level": record.levelname,
+            "logger": record.name,
+            "run_id": getattr(record, "run_id", None),
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            payload["exception"] = self.formatException(record.exc_info)
+        return json.dumps(payload, ensure_ascii=False)
 
 
 class _RunIdFilter(logging.Filter):
@@ -47,11 +66,14 @@ def setup(log_level: int = logging.INFO) -> None:
 def configure_run(log_dir: str, run_id: str) -> None:
     """
     Upgrades the logger after a run context is available.
-    Stamps run_id on all handlers and adds a rotating file handler.
-    Call in init.py right after the context object is successfully created.
+    Stamps run_id on all handlers and adds two file handlers: the shared
+    rotating dq_engine.log and a per-run log_<run_id>.json (JSON Lines —
+    one JSON object per record), both in log_dir.
+    Call right after the context object is successfully created.
 
-    @param log_dir : Directory where dq_engine.log is written.
-    @param run_id  : UUID of the current run, stamped on every log line.
+    @param log_dir : Directory where the log files are written.
+    @param run_id  : UUID of the current run, stamped on every log record
+                     and used to name the per-run JSON log file.
     """
     root = logging.getLogger(_ROOT_NAME)
 
@@ -78,6 +100,16 @@ def configure_run(log_dir: str, run_id: str) -> None:
     file_handler.setFormatter(run_formatter)
     file_handler.addFilter(run_filter)
     root.addHandler(file_handler)
+
+    # Add the per-run JSON log file: every record of this run, one JSON
+    # object per line, so schedulers and log collectors can parse it.
+    json_handler = logging.FileHandler(
+        os.path.join(log_dir, f"log_{run_id}.json"),
+        encoding="utf-8",
+    )
+    json_handler.setFormatter(_JsonLineFormatter())
+    json_handler.addFilter(run_filter)
+    root.addHandler(json_handler)
 
 
 def get_logger(name: str) -> logging.Logger:

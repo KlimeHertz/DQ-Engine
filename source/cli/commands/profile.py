@@ -21,8 +21,10 @@ def profile(client_name: str = typer.Argument(..., help="The name of the project
     ctxs = contextLoader.loadContext(client_name)
     ctx = resolveContext(ctxs, project=project, run_id=run_id, action="profiling")
 
-    # Attach the rotating run-log file handler so this run's records land in the
-    # context's dq_engine.log, not just the console.
+    # This invocation is a distinct run: fresh id, own report/log files. Then
+    # attach the run-log file handlers so this run's records land in
+    # dq_engine.log and per-run log_<run-id>.json, not just the console.
+    ctx.newRun()
     configure_run(ctx.outputDir, ctx.runId)
 
     pipeline = AuditPipeline()

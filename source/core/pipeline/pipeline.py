@@ -16,6 +16,7 @@ from source.helpers.errors import DQEngineError, ValidationError
 from source.helpers.filemanager import fileManager
 from source.helpers.metadata_repository import MetadataRepository, fileStatus
 from source.logger import get_logger
+from source.reporting.json_report_engine import jsonReportEngine
 from source.reporting.profiling_report_engine import profilingReportEngine
 from source.reporting.report_engine import reportEngine
 
@@ -103,9 +104,7 @@ class AuditPipeline:
             )
 
             duration_s = time.perf_counter() - started
-            self.__recordRun(ctx, input_config, fileStatus.SUCCESS, data=data, duration_s=duration_s)
-
-            return AuditResult(
+            result = AuditResult(
                 run_id=ctx.runId,
                 dataset_name=dataset_name,
                 report_path=report_path,
@@ -119,6 +118,15 @@ class AuditPipeline:
                 duration_s=duration_s,
                 constraints=constraints,
             )
+            # machine-readable counterpart of the HTML report; written before
+            # the run is recorded so a serialization failure counts as FAILURE
+            result.json_report_path = jsonReportEngine().saveResults(
+                os.path.join(ctx.outputDir, f"data_quality_report_{ctx.runId}.json"),
+                result,
+            )
+
+            self.__recordRun(ctx, input_config, fileStatus.SUCCESS, data=data, duration_s=duration_s)
+            return result
         except DQEngineError as e:
             self.__recordFailure(ctx, input_config, e, data=data,
                                  duration_s=time.perf_counter() - started)

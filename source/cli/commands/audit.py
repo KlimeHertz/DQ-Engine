@@ -30,8 +30,10 @@ def audit(client_name: str = typer.Argument(..., help="The name of the project o
     ctxs = contextLoader.loadContext(client_name)
     ctx = resolveContext(ctxs, project=project, run_id=run_id, action="audit")
 
-    # Attach the rotating run-log file handler so this audit's records land in
-    # the context's dq_engine.log, not just the console.
+    # This invocation is a distinct run: fresh id, own report/results/log
+    # files. Then attach the run-log file handlers so this audit's records
+    # land in dq_engine.log and per-run log_<run-id>.json, not just the console.
+    ctx.newRun()
     configure_run(ctx.outputDir, ctx.runId)
 
     pipeline = AuditPipeline()
@@ -39,3 +41,4 @@ def audit(client_name: str = typer.Argument(..., help="The name of the project o
     result = pipeline.run(ctx, input_config)
 
     typer.echo(f"Data quality report written to '{result.report_path}'.")
+    typer.echo(f"JSON results written to '{result.json_report_path}'.")

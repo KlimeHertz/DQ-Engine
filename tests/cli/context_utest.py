@@ -263,5 +263,29 @@ class TestDeadContextApiRemoved(unittest.TestCase):
         self.assertTrue(callable(contextLoader.loadContext))
 
 
+class TestNewRun(unittest.TestCase):
+    """
+    Every audit/profile invocation calls newRun() on the loaded context, so
+    each run gets its own id — and its own report/results/log files —
+    instead of reusing the context's stored run_id forever.
+    """
+
+    def make_loaded_context(self):
+        return context("client", "project", "wd", "in", "out", "rules.yaml",
+                       loaded=True, runId="stored-context-id")
+
+    def test_new_run_replaces_the_stored_run_id(self):
+        ctx = self.make_loaded_context()
+        new_id = ctx.newRun()
+        self.assertEqual(ctx.runId, new_id)
+        self.assertNotEqual(new_id, "stored-context-id")
+
+    def test_each_run_gets_a_distinct_id(self):
+        ctx = self.make_loaded_context()
+        first = ctx.newRun()
+        second = ctx.newRun()
+        self.assertNotEqual(first, second)
+
+
 if __name__ == "__main__":
     unittest.main()

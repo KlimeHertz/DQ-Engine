@@ -24,6 +24,8 @@ class AuditResult:
     duration_s: float
     # inferred column constraints; populated once constraint inference is wired
     constraints: dict = field(default_factory=dict)
+    # path of the machine-readable JSON results file, set after serialization
+    json_report_path: str = None
 
 
 @dataclass

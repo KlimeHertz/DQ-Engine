@@ -127,8 +127,19 @@ dq-engine audit CLIENT_NAME [--config-file PATH | -cf PATH]
 ```
 
 Runs load → profile → schema/semantic-type/constraint inference → rule
-validation → scoring → recommendations → HTML report, and writes
-`data_quality_report_<run-id>.html` into the context's output directory.
+validation → scoring → recommendations → HTML report. Each run writes three
+files into the context's output directory, all named by its run id:
+
+- `data_quality_report_<run-id>.html` — the human-readable report.
+- `data_quality_report_<run-id>.json` — the same results machine-readable:
+  the full audit result (scores, per-rule outcomes with their columns,
+  recommendations, profile, inferred schema, constraints) plus a
+  `schema_version` field, for dashboards and pipeline consumers.
+- `log_<run-id>.json` — every log record of the run as JSON Lines (one JSON
+  object per line: timestamp, level, logger, run id, message, and the
+  traceback when an error was logged). A shared rotating `dq_engine.log`
+  holds the same records in plain text across runs.
+
 `--config-file` defaults to `config.json`, resolved relative to the context's
 input directory unless given as an absolute/existing path.
 
@@ -144,8 +155,9 @@ dq-engine profile CLIENT_NAME [--config-file PATH | -cf PATH]
 ```
 
 Same context/config resolution as `audit`, but only loads and profiles the
-data (no rule validation), writing `data_profiling_report_<run-id>.html`.
-Useful for exploring a new dataset before writing rules for it.
+data (no rule validation), writing `data_profiling_report_<run-id>.html` and
+the same per-run `log_<run-id>.json`. Useful for exploring a new dataset
+before writing rules for it.
 
 ### `history` — inspect past runs
 
