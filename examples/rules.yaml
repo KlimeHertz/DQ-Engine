@@ -1,48 +1,127 @@
 # Example rules file for `dq-engine audit`.
 #
 # One top-level `rules` list; each entry names a rule (`rule_name`) and gives
-# exactly that rule's parameters — see examples/README.md for the full
-# catalogue. Rules are validated when the config is loaded: a typo'd name or a
-# missing parameter fails immediately, before any data is read.
+# exactly that rule's parameters — see the table in examples/README.md (or
+# README.md at the repo root) for the full catalogue. Rules are parsed and
+# validated when the config is loaded: an unknown rule name, a missing or
+# unexpected parameter, or a rule that isn't implemented yet fails
+# immediately — before any data is read — with a message naming the rule,
+# its index and this file.
 #
-# `threshold` is the minimum share of valid rows (0..1) for the rule to pass.
+# Most rules take a `threshold` between 0 and 1: the rule passes when at
+# least that share of rows is valid. `data_freshness` is the one exception —
+# its threshold is a number of days (see below).
 
 rules:
-  # completeness: the column must be almost entirely filled
+  # --- completeness -----------------------------------------------------
+
+  # the column must be almost entirely filled
   - rule_name: not_null
     column_id: customer_email
     threshold: 0.99
 
-  # validity: values must match a format
+  # --- validity -----------------------------------------------------
+
+  # values must match a regex
   - rule_name: regex
     column_id: customer_email
     regex_pattern: "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
     threshold: 0.95
 
-  # validity: numeric bounds
+  # values must belong to a fixed set
+  - rule_name: allowed_values
+    column_id: status
+    allowed_values: [pending, shipped, delivered, cancelled]
+    threshold: 1.0
+
+  # numeric bounds
   - rule_name: range
     column_id: amount
     min_value: 0
     max_value: 100000
     threshold: 0.99
 
-  # validity: the column must parse as a date in the given format
+  # string length lower bound
+  - rule_name: min_length
+    column_id: customer_email
+    min_length: 5
+    threshold: 0.99
+
+  # string length upper bound
+  - rule_name: max_length
+    column_id: customer_email
+    max_length: 254
+    threshold: 0.99
+
+  # the column must parse as a date in the given format
   - rule_name: parseable_date
     column_id: order_date
     date_format: "%Y-%m-%d"
     threshold: 0.99
 
-  # validity: values must be castable to a type ("int64", "float64", "string", ...)
+  # values must be castable to a type ("int64", "float64", "string", "bool", ...)
   - rule_name: type_castable
     column_id: amount
     data_type: float64
     threshold: 0.99
 
-  # uniqueness: no duplicate identifiers
+  # --- uniqueness -----------------------------------------------------
+
+  # no duplicate identifiers
   - rule_name: unique
     column_id: order_id
     threshold: 1.0
 
-  # schema: these columns must exist in the dataset
+  # the combination of columns must be unique (composite key)
+  - rule_name: unique_combination
+    column_ids: [order_id, product_id]
+    threshold: 1.0
+
+  # duplicate rows for this column must stay under 2%
+  - rule_name: duplicate_rate_below
+    column_id: customer_email
+    threshold: 0.02
+
+  # --- schema -----------------------------------------------------
+
+  # these columns must exist in the dataset
   - rule_name: schema_required_cols
     column_ids: [order_id, customer_email, amount, order_date]
+
+  # the column must have this exact polars dtype
+  - rule_name: type_check
+    column_id: order_id
+    expected_type: int64
+
+  # this column must NOT be present (e.g. a deprecated/dropped field)
+  - rule_name: column_not_in_schema
+    column_id: legacy_customer_id
+
+  # the column must be at this zero-based position in the schema
+  - rule_name: column_order_check
+    column_id: order_id
+    expected_order: 0
+
+  # --- timeliness -----------------------------------------------------
+
+  # the column's most recent value must be no more than N days old
+  # (note: threshold here is a day count, not a 0..1 rate)
+  - rule_name: data_freshness
+    column_id: order_date
+    threshold: 7
+
+  # --- not yet implemented — listed for reference only -------------------
+  # These are recognized by the engine but rejected at load time with a
+  # clear "not implemented" error; do not uncomment them in a real file.
+  # - rule_name: cross_column_consistency
+  #   column_ids: [start_date, end_date]
+  #   threshold: 1.0
+  #   consistency_rule: "end_date >= start_date"
+  # - rule_name: cross_table_consistency
+  #   table_name: customers
+  #   column_id: customer_id
+  #   threshold: 1.0
+  #   consistency_rule: "exists in customers.id"
+  # - rule_name: data_latency
+  #   column_id: ingested_at
+  #   threshold: 1.0

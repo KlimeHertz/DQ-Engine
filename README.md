@@ -1,0 +1,324 @@
+# DQ Engine
+
+A modular data quality framework for tabular data: profile a dataset, infer
+its schema, validate it against a rule set, score the result, generate
+actionable recommendations, and produce a self-contained HTML report — from
+the command line, against CSV, Excel or SQLite sources.
+
+```
+dq-engine audit acme --project demo
+```
+
+produces `data_quality_report_<run-id>.html` with a completeness/validity/
+uniqueness/schema/consistency/timeliness breakdown, per-rule and per-column
+results, and prioritized fix recommendations.
+
+## Contents
+
+- [Installation](#installation)
+- [Core concepts](#core-concepts)
+- [Quick start](#quick-start)
+- [CLI reference](#cli-reference)
+- [Configuring input data (`config.json`)](#configuring-input-data-configjson)
+- [Configuring rules (`rules.yaml`)](#configuring-rules-rulesyaml)
+- [What each report contains](#what-each-report-contains)
+- [Architecture](#architecture)
+- [Development](#development)
+
+## Installation
+
+Requires Python ≥ 3.10.
+
+```
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+pip install -e .
+```
+
+This installs the pinned runtime dependencies (`polars`, `typer`, `openpyxl`,
+`PyYAML`, `cryptography`, `connectorx`, `pyarrow`, `fastexcel`) and registers
+the `dq-engine` console script. For development, also install the test
+dependencies:
+
+```
+pip install -e ".[dev]"
+```
+
+You can then run the CLI either as `dq-engine <command>` or as
+`python -m source.cli.main <command>`.
+
+## Core concepts
+
+| Concept | What it is |
+|---|---|
+| **Context** | A registered project: client name, project name, working/input/output directories, and the path to its rules file. Created once with `init`, then selected by every later command. |
+| **Run** | Each `audit`/`profile` invocation gets a fresh run id and its own report file; every run (success or failure) is recorded in the metadata database and visible via `history`. |
+| **Metadata database** | A small SQLite database, separate from your data, holding contexts and run history. Lives in a stable per-user location and is created automatically — no need to run anything before `init`. |
+| **Pipeline** | The engine sequence — load → profile → infer schema → infer semantic types & constraints → validate → score → recommend → report — implemented once in `AuditPipeline` and reused by both `audit` and `profile`. |
+
+## Quick start
+
+**1. Initialize a project.** This registers a context and creates the
+working/input/output directories.
+
+```
+dq-engine init ^
+    --clientname acme --projectname demo ^
+    --workingdir C:\dq\demo --inputdir C:\dq\demo\input --outputdir C:\dq\demo\output ^
+    --rulesconfig C:\dq\demo\rules.yaml --environmentconfig C:\dq\demo\env.json ^
+    --no-encrypt
+```
+
+**2. Describe your data.** Put a `config.json` in the input directory (see
+[Configuring input data](#configuring-input-data-configjson)):
+
+```json
+{ "type": "csv", "file_path": "C:/dq/demo/input/customers.csv" }
+```
+
+**3. Write your rules.** Put `rules.yaml` at the path passed to `--rulesconfig`
+(see [Configuring rules](#configuring-rules-rulesyaml)):
+
+```yaml
+rules:
+  - rule_name: not_null
+    column_id: email
+    threshold: 0.99
+```
+
+**4. Run it.**
+
+```
+dq-engine audit acme --project demo
+dq-engine profile acme --project demo
+dq-engine history --clientname acme --historytype PROCESSED_FILE
+```
+
+The [`examples/`](examples/) folder has ready-to-copy config and rules files,
+kept in sync with the engine by the test suite.
+
+## CLI reference
+
+### `init` — register a project
+
+```
+dq-engine init --clientname NAME --projectname NAME
+                --workingdir PATH --inputdir PATH --outputdir PATH
+                --rulesconfig PATH --environmentconfig PATH
+                [--encrypt | --no-encrypt] [--password TEXT]
+```
+
+- Creates the working, input and output directories (if missing).
+- Verifies `--rulesconfig` parses as YAML.
+- Registers the context in the metadata database.
+- `--environmentconfig` is always required; pass `--encrypt` with `--password`
+  to have it encrypted (Fernet, PBKDF2-derived key, random per-file salt) and
+  moved into the input directory as `environment_config.enc`. With
+  `--no-encrypt` (the default) the file path is only validated up front —
+  nothing currently reads the environment config back.
+- Every project name can be reused under the same client: `audit`/`profile`
+  select which context to use by `--project` or `--run-id`.
+
+### `audit CLIENT_NAME` — run the full pipeline
+
+```
+dq-engine audit CLIENT_NAME [--config-file PATH | -cf PATH]
+                             [--project NAME | -p NAME] [--run-id ID]
+```
+
+Runs load → profile → schema/semantic-type/constraint inference → rule
+validation → scoring → recommendations → HTML report, and writes
+`data_quality_report_<run-id>.html` into the context's output directory.
+`--config-file` defaults to `config.json`, resolved relative to the context's
+input directory unless given as an absolute/existing path.
+
+Context selection: `--run-id` (exact match) takes precedence, then
+`--project` (must match exactly one context), and if neither is given you get
+an interactive numbered prompt — so the command is scriptable without a TTY.
+
+### `profile CLIENT_NAME` — profiling only
+
+```
+dq-engine profile CLIENT_NAME [--config-file PATH | -cf PATH]
+                               [--project NAME | -p NAME] [--run-id ID]
+```
+
+Same context/config resolution as `audit`, but only loads and profiles the
+data (no rule validation), writing `data_profiling_report_<run-id>.html`.
+Useful for exploring a new dataset before writing rules for it.
+
+### `history` — inspect past runs
+
+```
+dq-engine history --clientname NAME --historytype PROCESSED_FILE|ERROR
+```
+
+`PROCESSED_FILE` lists every `audit`/`profile` run (file, status, error code,
+row/column counts, duration), grouped by run id. `ERROR` lists the errors
+recorded for failed runs. Every `audit`/`profile` invocation — success or
+failure — is recorded automatically; there is nothing extra to enable.
+
+### Metadata database location
+
+Contexts and history live in `DQEngine.db`, at a stable per-user location
+(`%LOCALAPPDATA%\DQEngine` on Windows, `~/.local/share/DQEngine` elsewhere),
+independent of the current working directory. Override it with the
+`DQ_ENGINE_DB` environment variable (handy for tests or per-environment
+isolation).
+
+## Configuring input data (`config.json`)
+
+One JSON object, `type` plus the fields for that type:
+
+| `type` | Required fields | Optional fields |
+|---|---|---|
+| `csv` | `file_path` | `separator` (default `,`), `hasheader` (default `true`) |
+| `excel` | `file_path` | `sheet_name` (defaults to the first sheet), `hasheader`, `cell_range` (e.g. `"A1:D100"`) |
+| `sqlite` | `connection_uri`, `query` | — |
+
+For `sqlite`, `connection_uri` is a `sqlite://` URI, e.g.
+`sqlite://C:/data/sales.db` on Windows; `query` is the `SELECT` that produces
+the dataset to audit.
+
+The legacy field names `delimiter` and `has_header` are still accepted and
+silently remapped to `separator`/`hasheader`. Config problems (missing file,
+wrong type, missing required field) fail immediately with a clear
+`ConfigLoadError`, before any data is loaded.
+
+See [`examples/config.csv.json`](examples/config.csv.json) and
+[`examples/config.sqlite.json`](examples/config.sqlite.json) for full
+examples.
+
+## Configuring rules (`rules.yaml`)
+
+A single top-level `rules` list. Each entry has a `rule_name` and exactly that
+rule's parameters — nothing more, nothing less. Rules are parsed and
+validated **when the config is loaded**, so an unknown rule name, a
+missing/extra parameter, or a rule that isn't implemented fails immediately
+with a message naming the rule, its index and the file — never mid-audit.
+
+Rate-based rules take a `threshold` between 0 and 1: the rule passes when at
+least that share of rows is valid.
+
+| Rule | Dimension | Parameters |
+|---|---|---|
+| `not_null` | completeness | `column_id`, `threshold` |
+| `regex` | validity | `column_id`, `regex_pattern`, `threshold` |
+| `allowed_values` | validity | `column_id`, `allowed_values`, `threshold` |
+| `range` | validity | `column_id`, `min_value`, `max_value`, `threshold` |
+| `min_length` | validity | `column_id`, `min_length`, `threshold` |
+| `max_length` | validity | `column_id`, `max_length`, `threshold` |
+| `parseable_date` | validity | `column_id`, `date_format`, `threshold` |
+| `type_castable` | validity | `column_id`, `data_type`, `threshold` |
+| `unique` | uniqueness | `column_id`, `threshold` |
+| `unique_combination` | uniqueness | `column_ids`, `threshold` |
+| `duplicate_rate_below` | uniqueness | `column_id`, `threshold` |
+| `schema_required_cols` | schema | `column_ids` |
+| `type_check` | schema | `column_id`, `expected_type` |
+| `column_not_in_schema` | schema | `column_id` |
+| `column_order_check` | schema | `column_id`, `expected_order` |
+| `data_freshness` | timeliness | `column_id`, `threshold` |
+
+Not yet implemented (rejected at load time, so you find out immediately if
+you write one): `cross_column_consistency`, `cross_table_consistency`,
+`data_latency`. `custom_rule` takes a Python callable and can only be used
+programmatically against `AuditPipeline`/`polars_validator` directly, not
+from a YAML file.
+
+Example:
+
+```yaml
+rules:
+  - rule_name: not_null
+    column_id: customer_email
+    threshold: 0.99
+
+  - rule_name: regex
+    column_id: customer_email
+    regex_pattern: "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
+    threshold: 0.95
+
+  - rule_name: unique
+    column_id: order_id
+    threshold: 1.0
+
+  - rule_name: schema_required_cols
+    column_ids: [order_id, customer_email, amount, order_date]
+```
+
+See [`examples/rules.yaml`](examples/rules.yaml) for a fully annotated file.
+
+## What each report contains
+
+**`audit` report** (`data_quality_report_<run-id>.html`):
+- Overall data quality score and letter grade, weighted across validation
+  (60%), profiling (25%) and inference (15%) by default.
+- Per-dimension scores (completeness, validity, uniqueness, schema,
+  consistency, timeliness, custom).
+- Per-rule results table, with the column each rule was evaluated on.
+- Column quality: inferred type, confidence, semantic type (e.g. EMAIL, URL,
+  IPV4, UUID, PHONE) when detected, and null-like-value flags.
+- Profiling statistics per column (nulls, distinct count, mean/std/quantiles
+  for numeric columns, outlier counts via z-score).
+- Prioritized recommendations, grouped by column where applicable, each with
+  severity and — where relevant — a suggested rule you could add.
+
+**`profile` report** (`data_profiling_report_<run-id>.html`): the profiling
+statistics and completeness sections only — no rules or scoring, so it works
+before you've written a single rule.
+
+Both reports are self-contained HTML (no external requests, no build step) —
+open the file directly in a browser.
+
+## Architecture
+
+```
+source/
+  cli/            Typer commands (audit, profile, init, history) — thin
+                   wrappers around the pipeline; context loading & selection.
+  core/
+    pipeline/      AuditPipeline: owns the load -> profile -> infer ->
+                   validate -> score -> recommend -> report sequence and
+                   records every run in the metadata database.
+    profiling_engine/      Column/dataset statistics -> DatasetProfile.
+    inference_engine/      Schema, semantic type & constraint inference
+                            -> InferredColumn.
+    validation_engine/     Rule model (RuleSpec/Rule/parseRules) and the
+                            polars validation backend -> ValidationResults.
+    scoring_engine/        Compiles validation/profiling/inference results
+                            into a single weighted score -> dataQualityScore.
+    recommendation_engine/ Turns failed rules / profile anomalies / low
+                            inference confidence into prioritized fixes.
+  reporting/       Self-contained HTML report generators.
+  bootstrap/
+    connectors/     CSV / Excel / SQLite data loaders behind one interface.
+    config/         Rules-file loading and context lookup.
+  helpers/          MetadataRepository (contexts + run history, one SQLite
+                    db), file manager, secrets, centralized error hierarchy.
+```
+
+Every stage returns a typed dataclass (`DatasetProfile`, `InferredColumn`,
+`ValidationResults`, `dataQualityScore`, `recommendationReport`, ...), so the
+pipeline can be driven headlessly — outside the CLI — for programmatic use,
+scheduling, or tests.
+
+`PROJECT_REVIEW.md` documents the design review this codebase went through
+and the fixes applied at each pass, if you want the detailed history behind
+these choices.
+
+## Development
+
+Tests are `unittest.TestCase`s named `*_utest.py`, mirroring `source/` under
+`tests/`; `pyproject.toml` configures plain `pytest` to discover them.
+
+```
+pip install -e ".[dev]"
+pytest -q
+```
+
+The suite (500+ tests) runs in a few seconds and covers every engine, the
+CLI wiring, and the example config/rules files.
+
+Useful environment variable while testing or exploring: set `DQ_ENGINE_DB` to
+a temp path so the metadata database used by `init`/`audit`/`history` doesn't
+touch your real per-user database.
