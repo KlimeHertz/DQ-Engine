@@ -270,6 +270,9 @@ class reportEngine:
         if not columns:
             return ""
 
+        # a backslash inside an f-string expression is a syntax error before
+        # Python 3.12, so the muted placeholder lives in a plain variable
+        empty = '<span class="muted">—</span>'
         rows = []
         for col in sorted(columns, key=lambda c: column_scores.get(c, 101.0)):
             col_score = column_scores.get(col)
@@ -288,11 +291,11 @@ class reportEngine:
             rows.append(
                 "<tr>"
                 f'<td class="name">{escape(str(col))}</td>'
-                f"<td>{self.__meter(col_score) if col_score is not None else '<span class=\"muted\">—</span>'}</td>"
-                f"<td>{escape(str(inferred_type)) if inferred_type else '<span class=\"muted\">—</span>'}</td>"
+                f"<td>{self.__meter(col_score) if col_score is not None else empty}</td>"
+                f"<td>{escape(str(inferred_type)) if inferred_type else empty}</td>"
                 f'<td class="num">{self.__fmt(confidence * 100) + "%" if confidence is not None else "—"}</td>'
-                f"<td>{escape(str(semantic_type)) if semantic_type else '<span class=\"muted\">—</span>'}</td>"
-                f"<td>{' '.join(flags) if flags else '<span class=\"muted\">—</span>'}</td>"
+                f"<td>{escape(str(semantic_type)) if semantic_type else empty}</td>"
+                f"<td>{' '.join(flags) if flags else empty}</td>"
                 "</tr>"
             )
 
