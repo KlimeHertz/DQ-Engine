@@ -1,12 +1,14 @@
 import unittest
+
 import polars as pl
+
+from source.core.inference_engine.types import InferredColumn
+from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.scoring_engine.types import dataQualityScore
-from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
 from source.core.validation_engine.rules import parseRules
 from source.core.validation_engine.types import RuleOutcome, ScalarOutcome, ValidationResults
-from source.core.inference_engine.types import InferredColumn
 from source.helpers.errors import ScoringError
 
 

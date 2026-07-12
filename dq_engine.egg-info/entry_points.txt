@@ -1,0 +1,2 @@
+[console_scripts]
+dq-engine = source.cli.main:app

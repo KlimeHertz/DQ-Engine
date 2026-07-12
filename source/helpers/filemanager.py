@@ -1,5 +1,6 @@
-import os
 import json
+import os
+
 from source.helpers.errors import (
     ConfigLoadError,
     DirectoryCreateError,
@@ -100,13 +101,13 @@ class fileManager:
             return os.listdir(dirPath)
         except OSError as e:
             raise DirectoryListError(f"'{dirPath}': {e}") from e
-    
+
     @staticmethod
     def resolveConfigPath(configPath: str, inputDir: str) -> str:
         """
         Resolves the configuration file path: used as provided when it points to an
         existing file, otherwise looked up inside the context input folder.
-    
+
         @param configPath : Path to the configuration file as given on the command line.
         @param inputDir   : The input folder of the selected context.
         @return           : The path of an existing configuration file.
@@ -114,13 +115,13 @@ class fileManager:
         """
         if os.path.isfile(configPath):
             return configPath
-    
+
         candidate = os.path.join(inputDir, configPath)
         if os.path.isfile(candidate):
             return candidate
-    
+
         raise ConfigLoadError(f"Configuration file '{configPath}' not found (also looked inside '{inputDir}').")
-    
+
     @staticmethod
     def validateJsonFile(jsonFilePath: str) -> dict:
         """
@@ -131,7 +132,7 @@ class fileManager:
         @raise ConfigLoadError : If the file cannot be read or the configuration is invalid.
         """
         try:
-            with open(jsonFilePath, "r") as f:
+            with open(jsonFilePath) as f:
                 config = json.load(f)
         except OSError as e:
             raise ConfigLoadError(f"'{jsonFilePath}': {e}") from e

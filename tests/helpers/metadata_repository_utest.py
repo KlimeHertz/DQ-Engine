@@ -11,7 +11,6 @@ from source.helpers.errors import (
 )
 from source.helpers.metadata_repository import MetadataRepository, fileStatus
 
-
 _FILE_PARAMS = {
     "id": "1", "run_id": "r1", "client_name": "client",
     "file_path": "/f", "sheet_name": None, "extension": "csv",

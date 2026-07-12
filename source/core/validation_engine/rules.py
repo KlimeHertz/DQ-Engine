@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from typing import Optional
 
 from source.helpers.errors import ConfigLoadError
 
@@ -14,7 +13,7 @@ class RuleSpec:
     """
     name: str
     dimension: str
-    required_params: tuple
+    required_params: tuple[str, ...]
     method: str          # name of the validator method implementing the rule
     fix: str             # recommended fix shown when the rule fails
     implemented: bool = True
@@ -85,11 +84,11 @@ class Rule:
     rule_id: str                    # stable id, e.g. "not_null#0"
     name: str
     dimension: str
-    params: dict = field(compare=False)
-    column_id: Optional[str] = None
+    params: dict[str, object] = field(compare=False)
+    column_id: str | None = None
 
 
-def columnIdOf(params: dict) -> Optional[str]:
+def columnIdOf(params: dict[str, object]) -> str | None:
     """
     Extracts the column attribution from rule params: 'column_id' as-is, or
     'column_ids' joined with commas for multi-column rules.
@@ -104,7 +103,7 @@ def columnIdOf(params: dict) -> Optional[str]:
     return None
 
 
-def parseRules(raw_rules: list, source: str = "") -> list:
+def parseRules(raw_rules: list[dict[str, object]], source: str = "") -> list[Rule]:
     """
     Parses raw rule dictionaries (from a rules.yaml file) into Rule objects,
     failing at load time — not mid-audit — on any problem: unknown rule name,
@@ -121,7 +120,7 @@ def parseRules(raw_rules: list, source: str = "") -> list:
         if not isinstance(raw, dict) or "rule_name" not in raw:
             raise ConfigLoadError(f"Rule #{index}{origin} has no 'rule_name'.")
 
-        name = raw["rule_name"]
+        name = str(raw["rule_name"])
         spec = RULE_SPECS.get(name)
         if spec is None:
             raise ConfigLoadError(

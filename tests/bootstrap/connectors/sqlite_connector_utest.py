@@ -4,8 +4,8 @@ import sqlite3
 import tempfile
 import unittest
 
-from source.helpers.errors import QueryExecutionError
 from source.bootstrap.connectors.sqlite_connector import SQLiteConnector
+from source.helpers.errors import QueryExecutionError
 
 
 def make_source_db(directory: str) -> str:

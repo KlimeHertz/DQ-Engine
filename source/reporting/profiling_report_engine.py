@@ -1,7 +1,6 @@
 import os
 from datetime import datetime, timezone
 from html import escape
-from typing import Optional
 
 from source.core.profiling_engine.types import DatasetProfile
 from source.helpers.errors import DQEngineError, ReportGenerationError
@@ -49,7 +48,7 @@ class profilingReportEngine:
     def __init__(self, title: str = "Data Profiling Report"):
         self.title = title
 
-    def generateReport(self, profile: dict, dataset_name: Optional[str] = None) -> str:
+    def generateReport(self, profile: dict, dataset_name: str | None = None) -> str:
         """
         Generates the HTML data profiling report from the profiling engine output.
         @param profile : The dictionary returned by profilingEngine.profileData().
@@ -86,7 +85,7 @@ class profilingReportEngine:
         except Exception as e:
             raise ReportGenerationError(f"Failed to generate data profiling report: {e}") from e
 
-    def saveReport(self, output_path: str, profile: dict, dataset_name: Optional[str] = None) -> str:
+    def saveReport(self, output_path: str, profile: dict, dataset_name: str | None = None) -> str:
         """
         Generates the HTML data profiling report and writes it to a file.
         @param output_path : The path of the .html file to write.
@@ -154,7 +153,8 @@ class profilingReportEngine:
             f'<span class="hero-value">{hero_value}</span>'
             f"{badge}"
             "</div>"
-            f'<div class="hero-sub">{self.__fmt(total_nulls)} null cell{"s" if total_nulls != 1 else ""} across {len(columns)} column{"s" if len(columns) != 1 else ""}</div>'
+            f'<div class="hero-sub">{self.__fmt(total_nulls)} null cell{"s" if total_nulls != 1 else ""} '
+            f'across {len(columns)} column{"s" if len(columns) != 1 else ""}</div>'
             "</div>"
         )
 
@@ -250,7 +250,7 @@ class profilingReportEngine:
         """
         return profile.columns[column].statistic(statistic)
 
-    def __rowCount(self, profile: DatasetProfile) -> Optional[float]:
+    def __rowCount(self, profile: DatasetProfile) -> float | None:
         """
         Reads the dataset row count.
         @param profile : The DatasetProfile returned by profilingEngine.profileData().
@@ -258,7 +258,7 @@ class profilingReportEngine:
         """
         return float(profile.row_count)
 
-    def __asFloat(self, value) -> Optional[float]:
+    def __asFloat(self, value) -> float | None:
         """
         Coerces a statistic value to float; describe() reports the statistics of
         string columns as strings.
@@ -272,7 +272,7 @@ class profilingReportEngine:
         except (TypeError, ValueError):
             return None
 
-    def __card(self, title: str, body: str, count: Optional[int] = None) -> str:
+    def __card(self, title: str, body: str, count: int | None = None) -> str:
         """
         Wraps a section body into a titled card.
         @param title : The section title.

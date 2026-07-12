@@ -2,9 +2,9 @@ import unittest
 
 import polars as pl
 
-from source.helpers.errors import ConfigLoadError
 from source.core.validation_engine.backends.polars_validator import polars_validator
 from source.core.validation_engine.rules import RULE_SPECS, Rule, columnIdOf, parseRules
+from source.helpers.errors import ConfigLoadError
 
 
 class TestRuleSpecsCatalogue(unittest.TestCase):
@@ -34,8 +34,8 @@ class TestRuleSpecsCatalogue(unittest.TestCase):
             self.assertTrue(spec.fix)
 
     def test_derived_views_match_the_specs(self):
-        from source.core.scoring_engine.scoring_engine import scoringEngine
         from source.core.recommendation_engine.recommendation_engine import recommendationEngine
+        from source.core.scoring_engine.scoring_engine import scoringEngine
         self.assertEqual(scoringEngine.RULE_DIMENSIONS["not_null"], "completeness")
         self.assertEqual(set(scoringEngine.RULE_DIMENSIONS), set(RULE_SPECS))
         self.assertEqual(set(recommendationEngine.RULE_FIXES), set(RULE_SPECS))

@@ -370,9 +370,9 @@ class TestAtomicEncryptFile(unittest.TestCase):
             f.write(plaintext)
             path = f.name
         try:
-            with patch("source.helpers.secrets.os.replace", side_effect=OSError("disk full")):
-                with self.assertRaises(EncryptionError):
-                    self.secrets.encryptFile(path, self.password)
+            with patch("source.helpers.secrets.os.replace", side_effect=OSError("disk full")), \
+                    self.assertRaises(EncryptionError):
+                self.secrets.encryptFile(path, self.password)
             with open(path, "rb") as f:
                 self.assertEqual(f.read(), plaintext)
         finally:

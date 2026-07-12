@@ -1,10 +1,11 @@
+import datetime
+from dataclasses import dataclass
+
+import polars as pl
+
 from source.core.validation_engine.backends.avalidator import AValidator
 from source.core.validation_engine.rules import RULE_SPECS, Rule, columnIdOf
 from source.core.validation_engine.types import RuleOutcome, ScalarOutcome, ValidationResults
-import polars as pl
-from dataclasses import dataclass
-import datetime
-
 
 # Maps the type names used in YAML/JSON rule files to Polars data types, so that
 # rules loaded from config (where the type arrives as a string) resolve to a real
@@ -53,9 +54,12 @@ class RuleResult:
 
 class polars_validator(AValidator):
     """
-    This class is responsible for validating data using the Polars library. It provides methods to apply various validation rules on a Polars DataFrame and returns the results of these validations.
+    This class is responsible for validating data using the Polars library. It provides
+    methods to apply various validation rules on a Polars DataFrame and returns the results
+    of these validations.
     the class is initialized with a Polars DataFrame and collects its schema and column names for validation purposes.
-    the results of the validation rules are returned as a dictionary containing both expression-based results and scalar results.
+    the results of the validation rules are returned as a dictionary containing both
+    expression-based results and scalar results.
     """
     def __init__(self, data: pl.DataFrame):
         self.data = data

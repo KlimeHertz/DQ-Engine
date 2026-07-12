@@ -1,8 +1,11 @@
-from typing import NamedTuple, Tuple
+from typing import NamedTuple
+
 import polars as pl
-from source.helpers.errors import DQEngineError, InferenceError
-from source.core.profiling_engine import profilingEngine
+
 from source.core.inference_engine.types import InferredColumn, schemaConstraint, schemaFormats
+from source.core.profiling_engine import profilingEngine
+from source.helpers.errors import DQEngineError, InferenceError
+
 
 class inferedColumnType(NamedTuple):
     """
@@ -15,7 +18,7 @@ class inferedColumnType(NamedTuple):
     valid_count: int
 
 class InferenceEngine:
-    
+
     def __init__(self, data: pl.DataFrame, threshold: float = 0.9):
         self.data = data
         self.threshold = threshold
@@ -119,7 +122,7 @@ class InferenceEngine:
             raise InferenceError(f"Failed to infer semantic types: {e}") from e
 
     def inferConstraints(self, data: pl.DataFrame, inferedSchema: dict, threshold: float = 0.9,
-                         profile: dict = None) -> Tuple[dict, dict]:
+                         profile: dict = None) -> tuple[dict, dict]:
         """
         Infers the constraints of the provided data.
         @param data : The data to infer the constraints from.
@@ -190,9 +193,8 @@ class InferenceEngine:
                         constraints[col].append(schemaConstraint.PRIMARY_KEY.value)
                     constraints[col].append({schemaConstraint.MIN_VALUE.value: statistics[f"{col}_min_value"]})
                     constraints[col].append({schemaConstraint.MAX_VALUE.value: statistics[f"{col}_max_value"]})
-                if col_type in ["Boolean"]:
-                    if (rowCount - statistics[f"{col}_null_count"]) / rowCount > threshold:
-                        constraints[col].append(schemaConstraint.NOT_NULL.value)
+                if col_type in ["Boolean"] and (rowCount - statistics[f"{col}_null_count"]) / rowCount > threshold:
+                    constraints[col].append(schemaConstraint.NOT_NULL.value)
 
 
             return (profile, constraints)

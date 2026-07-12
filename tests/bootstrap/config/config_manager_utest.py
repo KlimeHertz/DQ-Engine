@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import yaml
 
-from source.helpers.errors import ConfigLoadError, ContextLoadError, ContextNotFoundError
 from source.bootstrap.config.config_manager import config_manager, contextLoader
+from source.helpers.errors import ConfigLoadError, ContextLoadError, ContextNotFoundError
 
 
 def make_rules_file(directory: str, content: dict = None) -> str:

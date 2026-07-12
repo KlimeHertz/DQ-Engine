@@ -1,5 +1,7 @@
 import unittest
+
 import polars as pl
+
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.profiling_engine.types import ColumnProfile, DatasetProfile
 from source.helpers.errors import ProfilingError

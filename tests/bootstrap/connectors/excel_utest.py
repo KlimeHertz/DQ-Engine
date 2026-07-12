@@ -6,8 +6,8 @@ import unittest
 import openpyxl
 import polars as pl
 
-from source.helpers.errors import ExcelReadError
 from source.bootstrap.connectors.excel import ExcelLoader
+from source.helpers.errors import ExcelReadError
 
 
 def make_excel(path: str, sheets: dict) -> str:

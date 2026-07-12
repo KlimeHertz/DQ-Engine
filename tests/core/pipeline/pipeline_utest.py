@@ -11,7 +11,7 @@ import polars as pl
 import yaml
 
 from source.core.pipeline import AuditPipeline, AuditResult, ProfileResult
-from source.helpers.errors import CSVReadError, ConfigLoadError
+from source.helpers.errors import ConfigLoadError, CSVReadError
 
 
 def make_data():
@@ -121,9 +121,8 @@ class TestAuditRun(PipelineTestCase):
         self.mock_factory.get_connector.return_value.load.side_effect = CSVReadError("bad file")
         self.repository.logError.side_effect = Exception("db unavailable")
         self.repository.logProcessedFile.side_effect = Exception("db unavailable")
-        with self.assertLogs("dq_engine.pipeline", level="WARNING"):
-            with self.assertRaises(CSVReadError):
-                self.pipeline.run(self.ctx, self.input_config)
+        with self.assertLogs("dq_engine.pipeline", level="WARNING"), self.assertRaises(CSVReadError):
+            self.pipeline.run(self.ctx, self.input_config)
 
     def test_missing_rules_file_fails_before_report(self):
         self.ctx.rulesConfig = os.path.join(self.tmpdir, "nonexistent.yaml")

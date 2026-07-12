@@ -5,7 +5,6 @@ from . import (
     profile,
 )
 
-
 __all__ = [
     "audit",
     "history",

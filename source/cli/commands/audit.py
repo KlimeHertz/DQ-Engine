@@ -7,21 +7,27 @@ from source.core.pipeline import AuditPipeline
 from source.logger import configure_run
 
 
-
 @app.command("audit", help="Audit the data to generate a data quality report inside the output folder.")
 @cli_guard
 def audit(client_name: str = typer.Argument(..., help="The name of the project owner."),
-          config_file: str = typer.Option("config.json", "--config-file", "-cf", help="Path to the configuration file, absolute or relative to the context input folder"),
-          project: str = typer.Option(None, "--project", "-p", help="Select the context by project name (no prompt)."),
+          config_file: str = typer.Option("config.json", "--config-file", "-cf",
+                                          help="Path to the configuration file, absolute or relative to the "
+                                               "context input folder"),
+          project: str = typer.Option(None, "--project", "-p",
+                                      help="Select the context by project name (no prompt)."),
           run_id: str = typer.Option(None, "--run-id", help="Select the context by run id (no prompt).")):
     """
-    the configuration for the input data is provided in the config.json file. The configuration file should be placed inside the input folder.
+    the configuration for the input data is provided in the config.json file. The
+    configuration file should be placed inside the input folder.
     The configuration file should contain the following information:
         1. The type of the input data ('csv', 'excel' or 'sqlite').
         2. if the input is a csv or excel file, the path to the input data file ('file_path').
-        3. if the input file is an excel file, optionally the sheet name ('sheet_name'), whether it has a header row ('hasheader'), and the cell range to read the data from ('cell_range').
-        4. if the input file is a csv file, optionally the separator ('separator') and whether it has a header row ('hasheader').
-        5. if the input is a sqlite database, the database uri ('connection_uri') and the query to read the data from ('query').
+        3. if the input file is an excel file, optionally the sheet name ('sheet_name'), whether it
+           has a header row ('hasheader'), and the cell range to read the data from ('cell_range').
+        4. if the input file is a csv file, optionally the separator ('separator') and whether it
+           has a header row ('hasheader').
+        5. if the input is a sqlite database, the database uri ('connection_uri') and the query to
+           read the data from ('query').
     Audit the data to generate a data quality report inside the output folder.
     The whole flow (load, profile, infer, validate, score, recommend, report)
     is owned by the core AuditPipeline; this command only selects the context

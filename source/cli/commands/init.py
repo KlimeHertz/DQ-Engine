@@ -1,12 +1,13 @@
 import os
 
-from source.cli.context import context
-from source.cli.app import app, cli_guard
 import typer
-from source.helpers.secrets import Secrets
+
+from source.cli.app import app, cli_guard
+from source.cli.context import context
 from source.helpers.filemanager import fileManager
-from source.logger import configure_run
 from source.helpers.metadata_repository import MetadataRepository
+from source.helpers.secrets import Secrets
+from source.logger import configure_run
 
 
 @app.command()
@@ -19,7 +20,8 @@ def init(clientName: str = typer.Option(..., help="The name of the project owner
              , rulesConfig: str = typer.Option(..., help="Rules Configuration path")
              , environmentConfig: str = typer.Option(..., help="Environment configuration file path")
              , encrypt: bool = typer.Option(False, help="Encrypt the environment configuration file")
-             , password: str = typer.Option(None, hide_input=True,prompt=False, help="Password to encrypt the environment configuration file")):
+             , password: str = typer.Option(None, hide_input=True, prompt=False,
+                                             help="Password to encrypt the environment configuration file")):
 
     """
     Initializes a project: creates the metadata tables, the context (directories,

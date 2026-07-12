@@ -1,5 +1,7 @@
 # DQ Engine
 
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+
 A modular data quality framework for tabular data: profile a dataset, infer
 its schema, validate it against a rule set, score the result, generate
 actionable recommendations, and produce a self-contained HTML report — from
@@ -330,6 +332,17 @@ pytest -q
 
 The suite (500+ tests) runs in a few seconds and covers every engine, the
 CLI wiring, and the example config/rules files.
+
+CI (GitHub Actions) runs the suite on Linux and Windows across Python
+3.10–3.13 with a coverage floor, plus `ruff check .` and `mypy` (scoped to
+the typed contract modules — see `[tool.mypy]` in `pyproject.toml`). Run all
+three locally before pushing:
+
+```
+pytest --cov=source --cov-fail-under=86
+ruff check .
+mypy
+```
 
 Useful environment variable while testing or exploring: set `DQ_ENGINE_DB` to
 a temp path so the metadata database used by `init`/`audit`/`history` doesn't

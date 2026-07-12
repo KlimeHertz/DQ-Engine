@@ -1,5 +1,4 @@
 from enum import Enum
-from typing import Optional
 
 
 class ErrorSeverity(Enum):
@@ -32,7 +31,7 @@ class DQEngineError(Exception):
     error_msg:  str           = "Unexpected DQ Engine error"
     severity:   ErrorSeverity = ErrorSeverity.ERROR
 
-    def __init__(self, details: Optional[str] = None) -> None:
+    def __init__(self, details: str | None = None) -> None:
         self.details = details
         super().__init__(str(self))
 

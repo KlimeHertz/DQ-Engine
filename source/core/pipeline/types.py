@@ -1,7 +1,11 @@
 from dataclasses import dataclass, field
+from typing import Any
 
+from source.core.inference_engine.types import InferredColumn
+from source.core.profiling_engine.types import DatasetProfile
 from source.core.recommendation_engine.types import recommendationReport
 from source.core.scoring_engine.types import dataQualityScore
+from source.core.validation_engine.types import ValidationResults
 
 
 @dataclass
@@ -16,16 +20,16 @@ class AuditResult:
     report_path: str
     score: dataQualityScore
     recommendations: recommendationReport
-    profile: dict
-    inferred_schema: dict
-    validation_results: dict
+    profile: DatasetProfile
+    inferred_schema: dict[str, InferredColumn]
+    validation_results: ValidationResults
     row_count: int
     column_count: int
     duration_s: float
     # inferred column constraints; populated once constraint inference is wired
-    constraints: dict = field(default_factory=dict)
+    constraints: dict[str, list[Any]] = field(default_factory=dict)
     # path of the machine-readable JSON results file, set after serialization
-    json_report_path: str = None
+    json_report_path: str | None = None
 
 
 @dataclass
@@ -36,7 +40,7 @@ class ProfileResult:
     run_id: str
     dataset_name: str
     report_path: str
-    profile: dict
+    profile: DatasetProfile
     row_count: int
     column_count: int
     duration_s: float

@@ -1,6 +1,5 @@
 from yaml import SafeLoader, load
 
-from source.helpers.metadata_repository import MetadataRepository
 from source.cli.context import context
 from source.core.validation_engine.rules import parseRules
 from source.helpers.errors import (
@@ -9,6 +8,7 @@ from source.helpers.errors import (
     ContextNotFoundError,
     DQEngineError,
 )
+from source.helpers.metadata_repository import MetadataRepository
 
 
 class config_manager:
@@ -27,7 +27,7 @@ class config_manager:
                                  or any rule is invalid.
         """
         try:
-            with open(self._ctx.rulesConfig, "r") as f:
+            with open(self._ctx.rulesConfig) as f:
                 config = load(f, Loader=SafeLoader) or {}
                 self._config = config
 

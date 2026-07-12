@@ -1,8 +1,9 @@
 import functools
 
 import typer
+
 from source.helpers.errors import DQEngineError
-from source.logger import setup, get_logger
+from source.logger import get_logger, setup
 
 app = typer.Typer()
 setup()
@@ -34,9 +35,9 @@ def cli_guard(fn):
         except DQEngineError as e:
             _logger.error(f"Command '{fn.__name__}' failed: {e}", exc_info=True)
             typer.echo(f"Error: {e}", err=True)
-            raise typer.Exit(code=1)
+            raise typer.Exit(code=1) from None
         except Exception:
             _logger.exception(f"Unexpected error in command '{fn.__name__}'")
             typer.echo("Unexpected error — see the log for details.", err=True)
-            raise typer.Exit(code=1)
+            raise typer.Exit(code=1) from None
     return wrapper

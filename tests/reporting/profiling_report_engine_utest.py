@@ -104,9 +104,8 @@ class TestSaveReport(unittest.TestCase):
             self.assertIn("Profiling statistics", content)
 
     def test_save_requires_a_profile(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(ReportGenerationError):
-                self.engine.saveReport(os.path.join(tmp, "profile.html"), {})
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ReportGenerationError):
+            self.engine.saveReport(os.path.join(tmp, "profile.html"), {})
 
 
 if __name__ == "__main__":

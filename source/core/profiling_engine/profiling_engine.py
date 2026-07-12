@@ -1,7 +1,7 @@
 import polars as pl
 
-from source.helpers.errors import DQEngineError, ProfilingError
 from source.core.profiling_engine.types import ColumnProfile, DatasetProfile
+from source.helpers.errors import DQEngineError, ProfilingError
 
 
 class profilingEngine:
@@ -35,7 +35,7 @@ class profilingEngine:
             for col in data.columns:
                 values = described[col]
 
-                def stat(name):
+                def stat(name, values=values):
                     return values[index[name]] if name in index else None
 
                 outlier_count = None

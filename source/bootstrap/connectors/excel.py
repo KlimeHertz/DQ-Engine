@@ -1,5 +1,5 @@
-import polars as pl
 import openpyxl as px
+import polars as pl
 
 from source.bootstrap.connectors.aconnector import abstractConnector
 from source.helpers.errors import ExcelReadError
@@ -78,7 +78,7 @@ class ExcelLoader(abstractConnector):
                 values_only=True,
             ):
                 if headers:
-                    data.append(dict(zip(headers, row)))
+                    data.append(dict(zip(headers, row, strict=False)))
                 else:
                     data.append(list(row))
 

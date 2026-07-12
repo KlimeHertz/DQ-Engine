@@ -1,11 +1,10 @@
 import os
 from datetime import datetime, timezone
 from html import escape
-from typing import Optional
 
-from source.helpers.errors import DQEngineError, ReportGenerationError
-from source.core.scoring_engine.types import dataQualityScore
 from source.core.recommendation_engine.types import recommendationReport
+from source.core.scoring_engine.types import dataQualityScore
+from source.helpers.errors import DQEngineError, ReportGenerationError
 from source.reporting.template import renderPage
 
 
@@ -61,11 +60,11 @@ class reportEngine:
         self.title = title
 
     def generateReport(self,
-                       score: Optional[dataQualityScore] = None,
-                       recommendations: Optional[recommendationReport] = None,
-                       profile: Optional[dict] = None,
-                       inferred_schema: Optional[dict] = None,
-                       dataset_name: Optional[str] = None) -> str:
+                       score: dataQualityScore | None = None,
+                       recommendations: recommendationReport | None = None,
+                       profile: dict | None = None,
+                       inferred_schema: dict | None = None,
+                       dataset_name: str | None = None) -> str:
         """
         Generates the HTML data quality report from the provided engine results.
         @param score : The dataQualityScore returned by scoringEngine.compileScore() (optional).
@@ -116,11 +115,11 @@ class reportEngine:
 
     def saveReport(self,
                    output_path: str,
-                   score: Optional[dataQualityScore] = None,
-                   recommendations: Optional[recommendationReport] = None,
-                   profile: Optional[dict] = None,
-                   inferred_schema: Optional[dict] = None,
-                   dataset_name: Optional[str] = None) -> str:
+                   score: dataQualityScore | None = None,
+                   recommendations: recommendationReport | None = None,
+                   profile: dict | None = None,
+                   inferred_schema: dict | None = None,
+                   dataset_name: str | None = None) -> str:
         """
         Generates the HTML data quality report and writes it to a file.
         @param output_path : The path of the .html file to write.
@@ -171,7 +170,8 @@ class reportEngine:
             f'<span class="hero-value">{self.__fmt(score.overall_score)}</span>'
             f'<span class="badge grade b-{grade_level}"><span class="dot"></span>{escape(score.grade)}</span>'
             "</div>"
-            f'<div class="hero-sub">{len(score.failed_rules)} failed rules · {len(score.rule_scores)} rules evaluated</div>'
+            f'<div class="hero-sub">{len(score.failed_rules)} failed rules · '
+            f'{len(score.rule_scores)} rules evaluated</div>'
             "</div>"
         )
 
@@ -249,12 +249,13 @@ class reportEngine:
             )
 
         table = self.__table(
-            ["Rule", "Column", "Dimension", "Status", ('num', "Score"), ('num', "Valid"), ('num', "Invalid"), ('num', "Threshold")],
+            ["Rule", "Column", "Dimension", "Status", ('num', "Score"),
+             ('num', "Valid"), ('num', "Invalid"), ('num', "Threshold")],
             rows,
         )
         return self.__card("Rule results", table, count=len(rows))
 
-    def __columnSection(self, score: Optional[dataQualityScore], inferred_schema: Optional[dict]) -> str:
+    def __columnSection(self, score: dataQualityScore | None, inferred_schema: dict | None) -> str:
         """
         Builds the per-column quality section, merging the column scores with the
         inferred schema information when both are available.
@@ -380,7 +381,7 @@ class reportEngine:
             )
         return f'<ul class="rec-list">{"".join(items)}</ul>'
 
-    def __card(self, title: str, body: str, count: Optional[int] = None) -> str:
+    def __card(self, title: str, body: str, count: int | None = None) -> str:
         """
         Wraps a section body into a titled card.
         @param title : The section title.

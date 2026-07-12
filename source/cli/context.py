@@ -4,7 +4,6 @@ import uuid
 
 from yaml import SafeLoader, load
 
-from source.helpers.metadata_repository import MetadataRepository
 from source.helpers.errors import (
     ContextRegistrationError,
     DQEngineError,
@@ -13,6 +12,7 @@ from source.helpers.errors import (
     OutputDirCreationError,
     WorkingDirCreationError,
 )
+from source.helpers.metadata_repository import MetadataRepository
 from source.logger import get_logger
 
 _logger = get_logger("context")
@@ -33,7 +33,8 @@ class context:
     @raise DQEngineError : If any step of the context creation fails.
     """
 
-    def __init__(self, clientName, projectName, workingDir, inputDir, outputDir, rulesConfig, loaded=False, runId=None) -> None:
+    def __init__(self, clientName, projectName, workingDir, inputDir, outputDir, rulesConfig,
+                 loaded=False, runId=None) -> None:
         self.clientName = clientName
         self.projectName = projectName
         self.workingDir = workingDir
@@ -137,7 +138,7 @@ class context:
         @raise InvalidRulesFileError : If the rules file cannot be read or parsed.
         """
         try:
-            with open(self.rulesConfig, "r") as f:
+            with open(self.rulesConfig) as f:
                 load(f, Loader=SafeLoader)
             return True
         except Exception as e:

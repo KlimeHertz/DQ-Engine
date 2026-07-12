@@ -1,9 +1,8 @@
 from datetime import datetime, timezone
-from typing import Optional
 
-from source.helpers.errors import DQEngineError, ScoringError
-from source.core.scoring_engine.types import ruleScore, dimensionScore, dataQualityScore
+from source.core.scoring_engine.types import dataQualityScore, dimensionScore, ruleScore
 from source.core.validation_engine.rules import RULE_SPECS
+from source.helpers.errors import DQEngineError, ScoringError
 
 
 class scoringEngine:
@@ -41,8 +40,8 @@ class scoringEngine:
     ]
 
     def __init__(self,
-                 dimension_weights: Optional[dict] = None,
-                 source_weights: Optional[dict] = None,
+                 dimension_weights: dict | None = None,
+                 source_weights: dict | None = None,
                  confidence_threshold: float = 0.9):
         self.dimension_weights = dimension_weights or dict(self.DEFAULT_DIMENSION_WEIGHTS)
         self.source_weights = source_weights or dict(self.DEFAULT_SOURCE_WEIGHTS)
@@ -152,9 +151,9 @@ class scoringEngine:
             raise ScoringError(f"Failed to score inference results: {e}") from e
 
     def compileScore(self,
-                     validation_results: Optional[dict] = None,
-                     profile: Optional[dict] = None,
-                     inferred_schema: Optional[dict] = None) -> dataQualityScore:
+                     validation_results: dict | None = None,
+                     profile: dict | None = None,
+                     inferred_schema: dict | None = None) -> dataQualityScore:
         """
         Compiles the results of the different engines into a single scoring object.
         @param validation_results : The results of the validation engine (optional).

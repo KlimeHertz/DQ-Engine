@@ -124,8 +124,10 @@ class MetadataRepository:
         """
         try:
             self.__execute(
-                "INSERT INTO context (id, client_name, project_name, working_dir, input_dir, output_dir, rules_config, run_id) "
-                "VALUES (:id, :client_name, :project_name, :working_dir, :input_dir, :output_dir, :rules_config, :run_id)",
+                "INSERT INTO context (id, client_name, project_name, working_dir, "
+                "input_dir, output_dir, rules_config, run_id) "
+                "VALUES (:id, :client_name, :project_name, :working_dir, "
+                ":input_dir, :output_dir, :rules_config, :run_id)",
                 {
                     "id": id, "client_name": client_name, "project_name": project_name,
                     "working_dir": working_dir, "input_dir": input_dir, "output_dir": output_dir,

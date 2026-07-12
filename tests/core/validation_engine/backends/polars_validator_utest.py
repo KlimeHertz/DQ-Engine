@@ -1,8 +1,10 @@
-import unittest
 import datetime
-import polars as pl
+import unittest
 from dataclasses import FrozenInstanceError
-from source.core.validation_engine.backends.polars_validator import polars_validator, RuleResult
+
+import polars as pl
+
+from source.core.validation_engine.backends.polars_validator import RuleResult, polars_validator
 from source.core.validation_engine.rules import Rule, parseRules
 
 
