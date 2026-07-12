@@ -11,7 +11,7 @@ from source.helpers.errors import (
     FileMoveError,
 )
 
-SUPPORTED_INPUT_TYPES = ("csv", "excel", "sqlite")
+SUPPORTED_INPUT_TYPES = ("csv", "excel", "parquet", "ndjson", "jsonl", "sqlite")
 
 class fileManager:
     def __init__(self):
@@ -149,6 +149,9 @@ class fileManager:
                 f"Must be one of: {', '.join(repr(t) for t in SUPPORTED_INPUT_TYPES)}."
             )
         config["type"] = input_type
+        # "jsonl" is an alias: both spell newline-delimited JSON
+        if input_type == "jsonl":
+            config["type"] = input_type = "ndjson"
 
         # older configs used 'delimiter' / 'has_header'; the loaders read 'separator' / 'hasheader'
         if "delimiter" in config and "separator" not in config:
@@ -156,7 +159,7 @@ class fileManager:
         if "has_header" in config and "hasheader" not in config:
             config["hasheader"] = config["has_header"]
 
-        if input_type in ("csv", "excel") and not config.get("file_path"):
+        if input_type in ("csv", "excel", "parquet", "ndjson") and not config.get("file_path"):
             raise ConfigLoadError(f"Missing 'file_path' for {input_type} configuration in '{jsonFilePath}'.")
 
         if input_type == "excel" and config.get("cell_range") in ("", "None"):

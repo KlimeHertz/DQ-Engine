@@ -172,6 +172,16 @@ class UnsupportedConnectorError(DQEngineError):
     exit_code  = 2
 
 
+class ParquetReadError(DQEngineError):
+    error_code = "E025"
+    error_msg  = "Failed to read Parquet file"
+
+
+class NDJSONReadError(DQEngineError):
+    error_code = "E026"
+    error_msg  = "Failed to read NDJSON file"
+
+
 # ----------------------------------------------------------------------
 # Persistence / history (E021-E024)
 # ----------------------------------------------------------------------

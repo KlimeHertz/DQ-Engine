@@ -26,6 +26,16 @@ class TestExampleInputConfigs(unittest.TestCase):
         self.assertIn("connection_uri", config)
         self.assertIn("query", config)
 
+    def test_parquet_config_is_accepted(self):
+        config = fileManager.validateJsonFile(os.path.join(EXAMPLES_DIR, "config.parquet.json"))
+        self.assertEqual(config["type"], "parquet")
+        self.assertIn("file_path", config)
+
+    def test_ndjson_config_is_accepted(self):
+        config = fileManager.validateJsonFile(os.path.join(EXAMPLES_DIR, "config.ndjson.json"))
+        self.assertEqual(config["type"], "ndjson")
+        self.assertIn("file_path", config)
+
 
 class TestExampleRules(unittest.TestCase):
     def load_rules(self):

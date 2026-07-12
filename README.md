@@ -5,7 +5,7 @@
 A modular data quality framework for tabular data: profile a dataset, infer
 its schema, validate it against a rule set, score the result, generate
 actionable recommendations, and produce a self-contained HTML report — from
-the command line, against CSV, Excel or SQLite sources.
+the command line, against CSV, Parquet, NDJSON, Excel or SQLite sources.
 
 ```
 dq-engine audit acme --project demo
@@ -211,6 +211,8 @@ One JSON object, `type` plus the fields for that type:
 | `type` | Required fields | Optional fields |
 |---|---|---|
 | `csv` | `file_path` | `separator` (default `,`), `hasheader` (default `true`) |
+| `parquet` | `file_path` | — |
+| `ndjson` (alias `jsonl`) | `file_path` | — |
 | `excel` | `file_path` | `sheet_name` (defaults to the first sheet), `hasheader`, `cell_range` (e.g. `"A1:D100"`) |
 | `sqlite` | `connection_uri`, `query` | — |
 

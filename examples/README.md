@@ -26,11 +26,13 @@ on Windows) and can be overridden with the `DQ_ENGINE_DB` environment variable.
 ## `config.json` — input description
 
 JSON cannot carry comments, so the fields are documented here; see
-`config.csv.json` and `config.sqlite.json` for working examples.
+`config.csv.json`, `config.parquet.json`, `config.ndjson.json` and
+`config.sqlite.json` for working examples.
 
 Common field:
 
-- `type` (required) — `"csv"`, `"excel"` or `"sqlite"`.
+- `type` (required) — `"csv"`, `"excel"`, `"parquet"`, `"ndjson"` (alias
+  `"jsonl"`) or `"sqlite"`.
 
 ### type: csv
 
@@ -44,6 +46,16 @@ Common field:
 - `sheet_name` (optional) — sheet to read; defaults to the first sheet.
 - `hasheader` (optional, default `true`).
 - `cell_range` (optional) — e.g. `"A1:D100"`.
+
+### type: parquet
+
+- `file_path` (required) — path of the Parquet file. No format options:
+  Parquet files are self-describing.
+
+### type: ndjson (alias: jsonl)
+
+- `file_path` (required) — path of the newline-delimited JSON file
+  (one JSON object per line).
 
 ### type: sqlite
 
