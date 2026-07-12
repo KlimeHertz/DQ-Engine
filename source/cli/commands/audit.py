@@ -4,6 +4,7 @@ from source.bootstrap.config.config_manager import contextLoader
 from source.cli.app import app, cli_guard
 from source.cli.selection import resolveContext
 from source.core.pipeline import AuditPipeline
+from source.helpers.errors import QualityGateError
 from source.logger import configure_run
 
 
@@ -15,7 +16,10 @@ def audit(client_name: str = typer.Argument(..., help="The name of the project o
                                                "context input folder"),
           project: str = typer.Option(None, "--project", "-p",
                                       help="Select the context by project name (no prompt)."),
-          run_id: str = typer.Option(None, "--run-id", help="Select the context by run id (no prompt).")):
+          run_id: str = typer.Option(None, "--run-id", help="Select the context by run id (no prompt)."),
+          fail_under: float = typer.Option(None, "--fail-under", min=0.0, max=100.0,
+                                           help="Exit with code 3 when the overall score is below "
+                                                "this gate (0-100). Reports are still written.")):
     """
     the configuration for the input data is provided in the config.json file. The
     configuration file should be placed inside the input folder.
@@ -48,3 +52,12 @@ def audit(client_name: str = typer.Argument(..., help="The name of the project o
 
     typer.echo(f"Data quality report written to '{result.report_path}'.")
     typer.echo(f"JSON results written to '{result.json_report_path}'.")
+
+    # The gate is checked after the run completed and was recorded: a gated
+    # run is still a successful audit in history — the gate is a CLI-boundary
+    # concern so pipelines can react to the score without a human.
+    if fail_under is not None and result.score.overall_score < fail_under:
+        raise QualityGateError(
+            f"overall score {result.score.overall_score:.1f} is below the gate {fail_under:g} "
+            f"(grade {result.score.grade}, {len(result.score.failed_rules)} failed rules)"
+        )

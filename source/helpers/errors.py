@@ -25,11 +25,20 @@ class DQEngineError(Exception):
     Constructing an exception has no side effects: errors are logged once, at
     the boundary that handles them (the CLI's cli_guard), so an error that is
     caught and handled — or retried — never produces a false-alarm log line.
+
+    exit_code is what the CLI process exits with when the error reaches the
+    cli_guard boundary. The scheme (documented in the README, aligned with
+    click's own usage-error convention of 2):
+      0 — success
+      1 — engine/runtime error (default)
+      2 — configuration / usage error (the user can fix the invocation)
+      3 — quality gate failed (the audit ran fine; the data is below the gate)
     """
 
     error_code: str           = "E000"
     error_msg:  str           = "Unexpected DQ Engine error"
     severity:   ErrorSeverity = ErrorSeverity.ERROR
+    exit_code:  int           = 1
 
     def __init__(self, details: str | None = None) -> None:
         self.details = details
@@ -55,6 +64,7 @@ class DQEngineError(Exception):
 class InvalidRulesFileError(DQEngineError):
     error_code = "E001"
     error_msg  = "Invalid rules file"
+    exit_code  = 2
 
 
 class WorkingDirCreationError(DQEngineError):
@@ -148,6 +158,7 @@ class ExcelReadError(DQEngineError):
 class RecordNotFoundError(DQEngineError):
     error_code = "E018"
     error_msg  = "No record found with the specified criteria"
+    exit_code  = 2
 
 
 class CSVReadError(DQEngineError):
@@ -158,6 +169,7 @@ class CSVReadError(DQEngineError):
 class UnsupportedConnectorError(DQEngineError):
     error_code = "E020"
     error_msg  = "Unsupported connector type"
+    exit_code  = 2
 
 
 # ----------------------------------------------------------------------
@@ -206,11 +218,13 @@ class ScoringError(DQEngineError):
 class ConfigLoadError(DQEngineError):
     error_code = "E033"
     error_msg  = "Failed to load config file"
+    exit_code  = 2
 
 
 class ContextNotFoundError(DQEngineError):
     error_code = "E034"
     error_msg  = "No context found for client"
+    exit_code  = 2
 
 
 class RecommendationError(DQEngineError):
@@ -226,6 +240,7 @@ class ReportGenerationError(DQEngineError):
 class ContextLoadError(DQEngineError):
     error_code = "E037"
     error_msg  = "Failed to load context"
+    exit_code  = 2
 
 
 # ----------------------------------------------------------------------
@@ -235,3 +250,16 @@ class ContextLoadError(DQEngineError):
 class ValidationError(DQEngineError):
     error_code = "E040"
     error_msg  = "Failed to validate data"
+
+
+class QualityGateError(DQEngineError):
+    """
+    The audit itself succeeded but the overall score is below the gate the
+    user set with --fail-under. An expected outcome, not an engine fault:
+    logged without a traceback and exiting 3 so pipelines can tell "bad
+    data" from "broken tool".
+    """
+    error_code = "E041"
+    error_msg  = "Data quality below the required gate"
+    severity   = ErrorSeverity.WARNING
+    exit_code  = 3

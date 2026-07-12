@@ -21,6 +21,7 @@ results, and prioritized fix recommendations.
 - [Core concepts](#core-concepts)
 - [Quick start](#quick-start)
 - [CLI reference](#cli-reference)
+- [Exit codes](#exit-codes)
 - [Configuring input data (`config.json`)](#configuring-input-data-configjson)
 - [Configuring rules (`rules.yaml`)](#configuring-rules-rulesyaml)
 - [What each report contains](#what-each-report-contains)
@@ -126,6 +127,7 @@ dq-engine init --clientname NAME --projectname NAME
 ```
 dq-engine audit CLIENT_NAME [--config-file PATH | -cf PATH]
                              [--project NAME | -p NAME] [--run-id ID]
+                             [--fail-under SCORE]
 ```
 
 Runs load → profile → schema/semantic-type/constraint inference → rule
@@ -148,6 +150,12 @@ input directory unless given as an absolute/existing path.
 Context selection: `--run-id` (exact match) takes precedence, then
 `--project` (must match exactly one context), and if neither is given you get
 an interactive numbered prompt — so the command is scriptable without a TTY.
+
+`--fail-under SCORE` turns the audit into a quality gate: when the overall
+score (0–100) is below the gate, the command exits with code 3 *after*
+writing all reports and recording the run — so a scheduler or CI job can
+fail the pipeline on bad data while the artifacts remain available for
+diagnosis. See [Exit codes](#exit-codes).
 
 ### `profile CLIENT_NAME` — profiling only
 
@@ -179,6 +187,22 @@ Contexts and history live in `DQEngine.db`, at a stable per-user location
 independent of the current working directory. Override it with the
 `DQ_ENGINE_DB` environment variable (handy for tests or per-environment
 isolation).
+
+### Exit codes
+
+Every command follows one exit-code contract, so schedulers and CI jobs can
+react without parsing output:
+
+| Code | Meaning | Typical causes |
+|---|---|---|
+| 0 | Success | Audit/profile completed; gate passed or not set |
+| 1 | Engine/runtime error | Unreadable data file, connector failure, unexpected exception |
+| 2 | Configuration / usage error | Bad or missing `config.json`/`rules.yaml`, unknown context, invalid CLI flags |
+| 3 | Quality gate failed | `audit --fail-under` was set and the overall score is below it |
+
+Codes 1 and 2 separate "the tool broke" from "the invocation is fixable by
+the user"; code 3 means the audit itself worked and the *data* is the
+problem — reports and history are written as usual.
 
 ## Configuring input data (`config.json`)
 
