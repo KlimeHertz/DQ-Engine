@@ -1,16 +1,19 @@
 import unittest
+
 import polars as pl
+
+from source.core.inference_engine.types import InferredColumn
+from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.scoring_engine.types import dataQualityScore
-from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
 from source.core.validation_engine.rules import parseRules
 from source.core.validation_engine.types import RuleOutcome, ScalarOutcome, ValidationResults
-from source.core.inference_engine.types import InferredColumn
 from source.helpers.errors import ScoringError
 
 
-def expression_result(rule_name, valid_count, invalid_count, threshold, column_id=None):
+def expression_result(rule_name, valid_count, invalid_count, threshold, column_id=None,
+                      severity="medium", weight=1.0):
     total = valid_count + invalid_count
     valid_rate = valid_count / total if total else 0.0
     return RuleOutcome(
@@ -21,7 +24,55 @@ def expression_result(rule_name, valid_count, invalid_count, threshold, column_i
         threshold=threshold,
         is_valid=valid_rate >= threshold,
         column_id=column_id,
+        severity=severity,
+        weight=weight,
     )
+
+
+class TestRuleWeightsAndSeverity(unittest.TestCase):
+    """Per-rule weight: weighted average within the dimension. Severity:
+    carried onto ruleScore for presentation/JSON, never part of the math."""
+
+    def setUp(self):
+        self.engine = scoringEngine()
+
+    def test_weight_scales_dimension_contribution(self):
+        # completeness rules: 100-score weight 1, 0-score weight 3 -> 25.0
+        results = ValidationResults(expression_results=[
+            expression_result("not_null", 10, 0, 0.5, weight=1.0),
+            expression_result("not_null", 0, 10, 0.5, weight=3.0),
+        ])
+        scored = self.engine.scoreValidation(results)
+        self.assertAlmostEqual(scored["dimension_scores"]["completeness"].score, 25.0)
+
+    def test_default_weights_are_a_plain_average(self):
+        results = ValidationResults(expression_results=[
+            expression_result("not_null", 10, 0, 0.5),
+            expression_result("not_null", 0, 10, 0.5),
+        ])
+        scored = self.engine.scoreValidation(results)
+        self.assertAlmostEqual(scored["dimension_scores"]["completeness"].score, 50.0)
+
+    def test_severity_is_carried_but_never_changes_the_score(self):
+        plain = ValidationResults(expression_results=[
+            expression_result("not_null", 5, 5, 0.5)])
+        severe = ValidationResults(expression_results=[
+            expression_result("not_null", 5, 5, 0.5, severity="critical")])
+        self.assertEqual(self.engine.scoreValidation(plain)["score"],
+                         self.engine.scoreValidation(severe)["score"])
+        self.assertEqual(self.engine.scoreValidation(severe)["rule_scores"][0].severity,
+                         "critical")
+
+    def test_rules_without_new_keys_score_identically_to_before(self):
+        # the backward-compat pin: a legacy rules file (no severity/weight)
+        # must produce the exact same numbers as before the feature
+        results = ValidationResults(expression_results=[
+            expression_result("not_null", 9, 1, 0.5),
+            expression_result("unique", 7, 3, 0.5),
+        ])
+        scored = self.engine.scoreValidation(results)
+        self.assertAlmostEqual(scored["dimension_scores"]["completeness"].score, 90.0)
+        self.assertAlmostEqual(scored["dimension_scores"]["uniqueness"].score, 70.0)
 
 
 class TestScoreValidation(unittest.TestCase):

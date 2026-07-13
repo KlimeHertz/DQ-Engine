@@ -1,5 +1,7 @@
 import unittest
+
 import polars as pl
+
 from source.core.profiling_engine.profiling_engine import profilingEngine
 from source.core.profiling_engine.types import ColumnProfile, DatasetProfile
 from source.helpers.errors import ProfilingError
@@ -213,10 +215,12 @@ class TestProfileData(unittest.TestCase):
         result = self.engine.profileData(df)
         self.assertIsNone(stat_value(result, "name", "outlier_count"))
 
-    def test_z_scores_populated_for_numeric_column(self):
+    def test_z_scores_cache_untouched_by_profiling(self):
+        # profileData computes outliers inside its single lazy pass; the
+        # z_scores cache belongs to the explicit z_score() API only
         df = pl.DataFrame({"x": [1.0, 2.0, 3.0]})
         self.engine.profileData(df)
-        self.assertIn("x", self.engine.z_scores)
+        self.assertEqual(self.engine.z_scores, {})
 
     def test_z_scores_not_populated_for_string_column(self):
         df = pl.DataFrame({"name": ["a", "b", "c"]})
@@ -312,13 +316,13 @@ class TestProfileData(unittest.TestCase):
         self.assertIsNotNone(stat_value(result, "num", "outlier_count"))
         self.assertIsNone(stat_value(result, "cat", "outlier_count"))
 
-    def test_profile_after_multiple_calls_accumulates_z_scores(self):
-        df1 = pl.DataFrame({"a": [1.0, 2.0, 3.0]})
-        df2 = pl.DataFrame({"b": [4.0, 5.0, 6.0]})
-        self.engine.profileData(df1)
-        self.engine.profileData(df2)
-        self.assertIn("a", self.engine.z_scores)
-        self.assertIn("b", self.engine.z_scores)
+    def test_profiling_accepts_a_lazyframe(self):
+        # the pipeline hands profileData a LazyFrame; results must match the
+        # eager path exactly
+        df = pl.DataFrame({"a": [1.0, 2.0, None], "b": ["x", "y", "y"]})
+        eager = self.engine.profileData(df)
+        lazy = profilingEngine().profileData(df.lazy())
+        self.assertEqual(eager, lazy)
 
 
 if __name__ == "__main__":

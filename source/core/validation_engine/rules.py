@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from typing import Optional
 
 from source.helpers.errors import ConfigLoadError
 
@@ -14,7 +13,7 @@ class RuleSpec:
     """
     name: str
     dimension: str
-    required_params: tuple
+    required_params: tuple[str, ...]
     method: str          # name of the validator method implementing the rule
     fix: str             # recommended fix shown when the rule fails
     implemented: bool = True
@@ -55,11 +54,13 @@ RULE_SPECS = {spec.name: spec for spec in (
              "Remove or rename the unexpected column, or update the expected schema."),
     RuleSpec("column_order_check", "schema", ("column_id", "expected_order"), "columnOrderCheck",
              "Reorder the columns to match the expected schema."),
-    # consistency (not implemented by any backend yet — rejected at load time)
+    # consistency
     RuleSpec("cross_column_consistency", "consistency", ("column_ids", "threshold", "consistency_rule"),
              "crossColumnConsistency",
-             "Review the business rule linking the columns and fix the inconsistent records.",
-             implemented=False),
+             "Review the business rule linking the columns and fix the inconsistent records."),
+    # cross_table_consistency is deferred: it presupposes a second data
+    # source, which the single-input config.json cannot express yet — a
+    # multi-source config design comes first (see CHANGELOG).
     RuleSpec("cross_table_consistency", "consistency", ("table_name", "column_id", "threshold", "consistency_rule"),
              "crossTableConsistency",
              "Review the reference table and fix the records that break the consistency rule.",
@@ -67,9 +68,8 @@ RULE_SPECS = {spec.name: spec for spec in (
     # timeliness
     RuleSpec("data_freshness", "timeliness", ("column_id", "threshold"), "dataFreshness",
              "Check the pipeline schedule; the data is not refreshed often enough."),
-    RuleSpec("data_latency", "timeliness", ("column_id", "threshold"), "dataLatency",
-             "Reduce the ingestion delay; the data arrives too late.",
-             implemented=False),
+    RuleSpec("data_latency", "timeliness", ("column_id", "max_age_days", "threshold"), "dataLatency",
+             "Reduce the ingestion delay; the data arrives too late."),
     # custom (programmatic only: rule_function is a callable, so it cannot
     # come from a YAML rules file — parseRules rejects it)
     RuleSpec("custom_rule", "custom", ("rule_function", "params"), "customRule",
@@ -77,19 +77,33 @@ RULE_SPECS = {spec.name: spec for spec in (
 )}
 
 
+# optional per-rule keys accepted in rules.yaml on every rule, kept out of
+# params so validator dispatch signatures stay untouched
+OPTIONAL_PARAMS = ("severity", "weight")
+SEVERITIES = ("critical", "high", "medium", "low")
+DEFAULT_SEVERITY = "medium"
+DEFAULT_WEIGHT = 1.0
+
+
 @dataclass(frozen=True)
 class Rule:
     """
     One configured rule instance, parsed and validated at load time.
+
+    severity is presentational (report ordering, JSON payloads, paging
+    decisions in wrappers) and never changes the score; weight changes the
+    rule's contribution to its dimension's score (weighted average).
     """
     rule_id: str                    # stable id, e.g. "not_null#0"
     name: str
     dimension: str
-    params: dict = field(compare=False)
-    column_id: Optional[str] = None
+    params: dict[str, object] = field(compare=False)
+    column_id: str | None = None
+    severity: str = DEFAULT_SEVERITY
+    weight: float = DEFAULT_WEIGHT
 
 
-def columnIdOf(params: dict) -> Optional[str]:
+def columnIdOf(params: dict[str, object]) -> str | None:
     """
     Extracts the column attribution from rule params: 'column_id' as-is, or
     'column_ids' joined with commas for multi-column rules.
@@ -104,7 +118,7 @@ def columnIdOf(params: dict) -> Optional[str]:
     return None
 
 
-def parseRules(raw_rules: list, source: str = "") -> list:
+def parseRules(raw_rules: list[dict[str, object]], source: str = "") -> list[Rule]:
     """
     Parses raw rule dictionaries (from a rules.yaml file) into Rule objects,
     failing at load time — not mid-audit — on any problem: unknown rule name,
@@ -121,7 +135,7 @@ def parseRules(raw_rules: list, source: str = "") -> list:
         if not isinstance(raw, dict) or "rule_name" not in raw:
             raise ConfigLoadError(f"Rule #{index}{origin} has no 'rule_name'.")
 
-        name = raw["rule_name"]
+        name = str(raw["rule_name"])
         spec = RULE_SPECS.get(name)
         if spec is None:
             raise ConfigLoadError(
@@ -140,7 +154,7 @@ def parseRules(raw_rules: list, source: str = "") -> list:
             )
 
         provided = {param for param in raw if param != "rule_name"}
-        unexpected = provided - set(spec.required_params)
+        unexpected = provided - set(spec.required_params) - set(OPTIONAL_PARAMS)
         if unexpected:
             raise ConfigLoadError(
                 f"Invalid parameter(s) {sorted(unexpected)} for rule '{name}' "
@@ -153,12 +167,39 @@ def parseRules(raw_rules: list, source: str = "") -> list:
                 f"(rule #{index}{origin}). Expected parameters: {list(spec.required_params)}"
             )
 
-        params = {k: v for k, v in raw.items() if k != "rule_name"}
+        severity = raw.get("severity", DEFAULT_SEVERITY)
+        if not isinstance(severity, str) or severity.lower() not in SEVERITIES:
+            raise ConfigLoadError(
+                f"Invalid severity {severity!r} for rule '{name}' (rule #{index}{origin}). "
+                f"Must be one of: {', '.join(SEVERITIES)}."
+            )
+        weight = raw.get("weight", DEFAULT_WEIGHT)
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight <= 0:
+            raise ConfigLoadError(
+                f"Invalid weight {weight!r} for rule '{name}' (rule #{index}{origin}). "
+                f"Must be a number greater than 0."
+            )
+
+        params = {k: v for k, v in raw.items() if k != "rule_name" and k not in OPTIONAL_PARAMS}
+
+        if name == "cross_column_consistency":
+            # the expression grammar is validated at load time, like every
+            # other config problem — a typo'd rule never reaches the audit
+            from source.core.validation_engine.expressions import parseConsistencyExpression
+            try:
+                parseConsistencyExpression(params.get("consistency_rule"),
+                                           params.get("column_ids") or [])
+            except ValueError as e:
+                raise ConfigLoadError(
+                    f"Invalid consistency_rule for rule '{name}' (rule #{index}{origin}): {e}"
+                ) from e
         rules.append(Rule(
             rule_id=f"{name}#{index}",
             name=name,
             dimension=spec.dimension,
             params=params,
             column_id=columnIdOf(params),
+            severity=severity.lower(),
+            weight=float(weight),
         ))
     return rules

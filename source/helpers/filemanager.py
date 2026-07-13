@@ -1,5 +1,6 @@
-import os
 import json
+import os
+
 from source.helpers.errors import (
     ConfigLoadError,
     DirectoryCreateError,
@@ -10,7 +11,7 @@ from source.helpers.errors import (
     FileMoveError,
 )
 
-SUPPORTED_INPUT_TYPES = ("csv", "excel", "sqlite")
+SUPPORTED_INPUT_TYPES = ("csv", "excel", "parquet", "ndjson", "jsonl", "sqlite")
 
 class fileManager:
     def __init__(self):
@@ -100,13 +101,13 @@ class fileManager:
             return os.listdir(dirPath)
         except OSError as e:
             raise DirectoryListError(f"'{dirPath}': {e}") from e
-    
+
     @staticmethod
     def resolveConfigPath(configPath: str, inputDir: str) -> str:
         """
         Resolves the configuration file path: used as provided when it points to an
         existing file, otherwise looked up inside the context input folder.
-    
+
         @param configPath : Path to the configuration file as given on the command line.
         @param inputDir   : The input folder of the selected context.
         @return           : The path of an existing configuration file.
@@ -114,13 +115,13 @@ class fileManager:
         """
         if os.path.isfile(configPath):
             return configPath
-    
+
         candidate = os.path.join(inputDir, configPath)
         if os.path.isfile(candidate):
             return candidate
-    
+
         raise ConfigLoadError(f"Configuration file '{configPath}' not found (also looked inside '{inputDir}').")
-    
+
     @staticmethod
     def validateJsonFile(jsonFilePath: str) -> dict:
         """
@@ -131,7 +132,7 @@ class fileManager:
         @raise ConfigLoadError : If the file cannot be read or the configuration is invalid.
         """
         try:
-            with open(jsonFilePath, "r") as f:
+            with open(jsonFilePath) as f:
                 config = json.load(f)
         except OSError as e:
             raise ConfigLoadError(f"'{jsonFilePath}': {e}") from e
@@ -148,6 +149,9 @@ class fileManager:
                 f"Must be one of: {', '.join(repr(t) for t in SUPPORTED_INPUT_TYPES)}."
             )
         config["type"] = input_type
+        # "jsonl" is an alias: both spell newline-delimited JSON
+        if input_type == "jsonl":
+            config["type"] = input_type = "ndjson"
 
         # older configs used 'delimiter' / 'has_header'; the loaders read 'separator' / 'hasheader'
         if "delimiter" in config and "separator" not in config:
@@ -155,7 +159,7 @@ class fileManager:
         if "has_header" in config and "hasheader" not in config:
             config["hasheader"] = config["has_header"]
 
-        if input_type in ("csv", "excel") and not config.get("file_path"):
+        if input_type in ("csv", "excel", "parquet", "ndjson") and not config.get("file_path"):
             raise ConfigLoadError(f"Missing 'file_path' for {input_type} configuration in '{jsonFilePath}'.")
 
         if input_type == "excel" and config.get("cell_range") in ("", "None"):

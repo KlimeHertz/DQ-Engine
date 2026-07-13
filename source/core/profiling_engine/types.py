@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from typing import Optional
 
 # describe()-style statistic names mapped to ColumnProfile attributes, so the
 # report engines can keep their (statistic, label) tables.
@@ -40,15 +39,15 @@ class ColumnProfile:
     median: object = None             # describe "50%"
     q75: object = None                # describe "75%"
     max: object = None
-    outlier_count: Optional[float] = None   # |z-score| > 3; None for non-numeric
+    outlier_count: float | None = None   # |z-score| > 3; None for non-numeric
     # extended statistics, set by the inference engine's constraint inference
-    min_length: Optional[int] = None
-    max_length: Optional[int] = None
-    empty_count: Optional[int] = None
+    min_length: int | None = None
+    max_length: int | None = None
+    empty_count: int | None = None
     min_value: object = None
     max_value: object = None
 
-    def statistic(self, name):
+    def statistic(self, name: str) -> object:
         """
         Reads a statistic by its describe()-style name (e.g. "25%").
         @param name : The statistic name.
@@ -63,7 +62,16 @@ class DatasetProfile:
     """
     Profiling result of a whole dataset: the dataset-level figures plus one
     ColumnProfile per column (insertion-ordered).
+
+    When the profile was computed on a sample (--sample-size), `sampled` is
+    True, `row_count` counts the sampled rows the statistics describe,
+    `sample_size` echoes it, and `total_row_count` carries the full dataset
+    size. Rates (null percentage, outlier rate) transfer to the full dataset;
+    distinct_count and unique_row_count are sample-level and approximate.
     """
     row_count: int
     unique_row_count: float           # rows that are fully unique across all columns
-    columns: dict = field(default_factory=dict)   # name -> ColumnProfile
+    columns: dict[str, ColumnProfile] = field(default_factory=dict)
+    sampled: bool = False
+    sample_size: "int | None" = None
+    total_row_count: "int | None" = None

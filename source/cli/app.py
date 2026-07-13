@@ -1,8 +1,9 @@
 import functools
 
 import typer
-from source.helpers.errors import DQEngineError
-from source.logger import setup, get_logger
+
+from source.helpers.errors import DQEngineError, QualityGateError
+from source.logger import get_logger, setup
 
 app = typer.Typer()
 setup()
@@ -31,12 +32,17 @@ def cli_guard(fn):
             return fn(*args, **kwargs)
         except typer.Exit:
             raise
+        except QualityGateError as e:
+            # an expected outcome, not an engine fault: no traceback, WARNING
+            _logger.warning(f"Command '{fn.__name__}': {e}")
+            typer.echo(f"Quality gate failed: {e.details}", err=True)
+            raise typer.Exit(code=e.exit_code) from None
         except DQEngineError as e:
             _logger.error(f"Command '{fn.__name__}' failed: {e}", exc_info=True)
             typer.echo(f"Error: {e}", err=True)
-            raise typer.Exit(code=1)
+            raise typer.Exit(code=e.exit_code) from None
         except Exception:
             _logger.exception(f"Unexpected error in command '{fn.__name__}'")
             typer.echo("Unexpected error — see the log for details.", err=True)
-            raise typer.Exit(code=1)
+            raise typer.Exit(code=1) from None
     return wrapper

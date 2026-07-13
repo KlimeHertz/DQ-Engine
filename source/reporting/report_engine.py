@@ -1,11 +1,10 @@
 import os
 from datetime import datetime, timezone
 from html import escape
-from typing import Optional
 
-from source.helpers.errors import DQEngineError, ReportGenerationError
-from source.core.scoring_engine.types import dataQualityScore
 from source.core.recommendation_engine.types import recommendationReport
+from source.core.scoring_engine.types import dataQualityScore
+from source.helpers.errors import DQEngineError, ReportGenerationError
 from source.reporting.template import renderPage
 
 
@@ -39,6 +38,15 @@ class reportEngine:
         "LOW": "warning",
     }
 
+    # per-rule configured severities (rules.yaml), ranked for report ordering
+    RULE_SEVERITY_LEVELS = {
+        "critical": "critical",
+        "high": "serious",
+        "medium": "warning",
+        "low": "good",
+    }
+    RULE_SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
     STATUS_COLORS = {
         "good": "#0ca30c",
         "warning": "#fab219",
@@ -61,11 +69,13 @@ class reportEngine:
         self.title = title
 
     def generateReport(self,
-                       score: Optional[dataQualityScore] = None,
-                       recommendations: Optional[recommendationReport] = None,
-                       profile: Optional[dict] = None,
-                       inferred_schema: Optional[dict] = None,
-                       dataset_name: Optional[str] = None) -> str:
+                       score: dataQualityScore | None = None,
+                       recommendations: recommendationReport | None = None,
+                       profile: dict | None = None,
+                       inferred_schema: dict | None = None,
+                       dataset_name: str | None = None,
+                       previous: dict | None = None,
+                       redacted: bool = False) -> str:
         """
         Generates the HTML data quality report from the provided engine results.
         @param score : The dataQualityScore returned by scoringEngine.compileScore() (optional).
@@ -85,7 +95,7 @@ class reportEngine:
 
             sections = []
             if score is not None:
-                sections.append(self.__overviewSection(score))
+                sections.append(self.__overviewSection(score, previous))
                 sections.append(self.__dimensionSection(score))
                 sections.append(self.__ruleSection(score))
             if score is not None or inferred_schema is not None:
@@ -101,6 +111,8 @@ class reportEngine:
             meta_parts.append(f"Generated {escape(generated_at)}")
             if score is not None:
                 meta_parts.append(f"Scored at {escape(score.scored_at)}")
+            if redacted:
+                meta_parts.append("Values redacted")
             meta_html = '<span class="sep">·</span>'.join(meta_parts)
 
             return renderPage(
@@ -116,11 +128,13 @@ class reportEngine:
 
     def saveReport(self,
                    output_path: str,
-                   score: Optional[dataQualityScore] = None,
-                   recommendations: Optional[recommendationReport] = None,
-                   profile: Optional[dict] = None,
-                   inferred_schema: Optional[dict] = None,
-                   dataset_name: Optional[str] = None) -> str:
+                   score: dataQualityScore | None = None,
+                   recommendations: recommendationReport | None = None,
+                   profile: dict | None = None,
+                   inferred_schema: dict | None = None,
+                   dataset_name: str | None = None,
+                   previous: dict | None = None,
+                   redacted: bool = False) -> str:
         """
         Generates the HTML data quality report and writes it to a file.
         @param output_path : The path of the .html file to write.
@@ -140,6 +154,8 @@ class reportEngine:
                 profile=profile,
                 inferred_schema=inferred_schema,
                 dataset_name=dataset_name,
+                previous=previous,
+                redacted=redacted,
             )
 
             directory = os.path.dirname(os.path.abspath(output_path))
@@ -156,11 +172,14 @@ class reportEngine:
     # Sections
     # ------------------------------------------------------------------
 
-    def __overviewSection(self, score: dataQualityScore) -> str:
+    def __overviewSection(self, score: dataQualityScore, previous: dict | None = None) -> str:
         """
-        Builds the overview section: the overall score with its grade and one
-        stat tile per engine-level score.
+        Builds the overview section: the overall score with its grade, the
+        "vs previous run" comparison when available, and one stat tile per
+        engine-level score.
         @param score : The compiled data quality score.
+        @param previous : The previous run's score row (run_id, overall_score,
+                          grade, dimension_scores JSON), or None on first runs.
         @return : The section HTML.
         """
         grade_level = self.GRADE_LEVELS.get(score.grade, "critical")
@@ -171,7 +190,9 @@ class reportEngine:
             f'<span class="hero-value">{self.__fmt(score.overall_score)}</span>'
             f'<span class="badge grade b-{grade_level}"><span class="dot"></span>{escape(score.grade)}</span>'
             "</div>"
-            f'<div class="hero-sub">{len(score.failed_rules)} failed rules · {len(score.rule_scores)} rules evaluated</div>'
+            f'<div class="hero-sub">{len(score.failed_rules)} failed rules · '
+            f'{len(score.rule_scores)} rules evaluated</div>'
+            f"{self.__previousRunStrip(score, previous)}"
             "</div>"
         )
 
@@ -230,16 +251,24 @@ class reportEngine:
             return ""
 
         rows = []
-        ordered = sorted(score.rule_scores, key=lambda rule: (rule.passed, -rule.score))
+        # failed rules first, most severe first, then worst score
+        ordered = sorted(score.rule_scores, key=lambda rule: (
+            rule.passed,
+            self.RULE_SEVERITY_RANK.get(getattr(rule, "severity", "medium"), 2),
+            -rule.score,
+        ))
         for rule in ordered:
             status = ('good', "Pass") if rule.passed else ('critical', "Fail")
             threshold = f"{self.__fmt(rule.threshold * 100)}%" if rule.threshold is not None else "—"
             column = escape(rule.column_id) if getattr(rule, "column_id", None) else '<span class="muted">—</span>'
+            severity = getattr(rule, "severity", "medium")
+            severity_level = self.RULE_SEVERITY_LEVELS.get(severity, "warning")
             rows.append(
                 "<tr>"
                 f'<td class="name"><code>{escape(rule.rule_name)}</code></td>'
                 f"<td>{column}</td>"
                 f"<td>{escape(rule.dimension)}</td>"
+                f"<td>{self.__badge(severity_level, severity)}</td>"
                 f"<td>{self.__badge(status[0], status[1])}</td>"
                 f'<td class="num">{self.__fmt(rule.score)}</td>'
                 f'<td class="num">{self.__fmt(rule.valid_count)}</td>'
@@ -249,12 +278,13 @@ class reportEngine:
             )
 
         table = self.__table(
-            ["Rule", "Column", "Dimension", "Status", ('num', "Score"), ('num', "Valid"), ('num', "Invalid"), ('num', "Threshold")],
+            ["Rule", "Column", "Dimension", "Severity", "Status", ('num', "Score"),
+             ('num', "Valid"), ('num', "Invalid"), ('num', "Threshold")],
             rows,
         )
         return self.__card("Rule results", table, count=len(rows))
 
-    def __columnSection(self, score: Optional[dataQualityScore], inferred_schema: Optional[dict]) -> str:
+    def __columnSection(self, score: dataQualityScore | None, inferred_schema: dict | None) -> str:
         """
         Builds the per-column quality section, merging the column scores with the
         inferred schema information when both are available.
@@ -270,6 +300,9 @@ class reportEngine:
         if not columns:
             return ""
 
+        # a backslash inside an f-string expression is a syntax error before
+        # Python 3.12, so the muted placeholder lives in a plain variable
+        empty = '<span class="muted">—</span>'
         rows = []
         for col in sorted(columns, key=lambda c: column_scores.get(c, 101.0)):
             col_score = column_scores.get(col)
@@ -288,11 +321,11 @@ class reportEngine:
             rows.append(
                 "<tr>"
                 f'<td class="name">{escape(str(col))}</td>'
-                f"<td>{self.__meter(col_score) if col_score is not None else '<span class=\"muted\">—</span>'}</td>"
-                f"<td>{escape(str(inferred_type)) if inferred_type else '<span class=\"muted\">—</span>'}</td>"
+                f"<td>{self.__meter(col_score) if col_score is not None else empty}</td>"
+                f"<td>{escape(str(inferred_type)) if inferred_type else empty}</td>"
                 f'<td class="num">{self.__fmt(confidence * 100) + "%" if confidence is not None else "—"}</td>'
-                f"<td>{escape(str(semantic_type)) if semantic_type else '<span class=\"muted\">—</span>'}</td>"
-                f"<td>{' '.join(flags) if flags else '<span class=\"muted\">—</span>'}</td>"
+                f"<td>{escape(str(semantic_type)) if semantic_type else empty}</td>"
+                f"<td>{' '.join(flags) if flags else empty}</td>"
                 "</tr>"
             )
 
@@ -301,6 +334,45 @@ class reportEngine:
             rows,
         )
         return self.__card("Column quality", table, count=len(rows))
+
+    def __previousRunStrip(self, score: dataQualityScore, previous: dict | None) -> str:
+        """
+        private
+        The "vs previous run" line: overall delta plus per-dimension deltas
+        (parsed from the stored dimension_scores JSON). Empty on first runs.
+        """
+        if not previous:
+            return ""
+        import json as _json
+
+        delta = score.overall_score - float(previous["overall_score"])
+        parts = [
+            f"vs previous run {escape(str(previous['run_id']))[:8]}: "
+            f"{self.__fmt(previous['overall_score'])} ({escape(str(previous.get('grade', '—')))}) "
+            f"→ {self.__delta(delta)}"
+        ]
+        try:
+            previous_dimensions = _json.loads(previous.get("dimension_scores") or "{}")
+        except (TypeError, ValueError):
+            previous_dimensions = {}
+        dimension_deltas = []
+        for dimension, dimension_score in score.dimension_scores.items():
+            if dimension in previous_dimensions:
+                dimension_deltas.append(
+                    f"{escape(dimension)} {self.__delta(dimension_score.score - previous_dimensions[dimension])}"
+                )
+        if dimension_deltas:
+            parts.append(" · ".join(dimension_deltas))
+        return '<div class="hero-sub">' + " — ".join(parts) + "</div>"
+
+    def __delta(self, delta: float) -> str:
+        """
+        private
+        Formats a signed score delta with its status color.
+        """
+        level = "good" if delta >= 0 else "critical"
+        sign = "+" if delta >= 0 else "−"
+        return f'<span class="badge b-{level}">{sign}{self.__fmt(abs(delta))}</span>'
 
     def __profileSection(self, profile) -> str:
         """
@@ -323,7 +395,24 @@ class reportEngine:
             ["Column"] + [('num', label) for _, label in self.PROFILE_STATISTICS],
             rows,
         )
-        return self.__card("Profiling statistics", table, count=len(rows))
+        banner = self.__sampledBanner(profile)
+        return self.__card("Profiling statistics", banner + table, count=len(rows))
+
+    @staticmethod
+    def __sampledBanner(profile) -> str:
+        """
+        private
+        A notice shown when the profiling statistics were computed on a sample
+        (--sample-size): rates transfer to the full dataset, counts do not.
+        """
+        if not getattr(profile, "sampled", False):
+            return ""
+        return (
+            '<p class="muted">Profiling statistics computed on a sample of '
+            f"{profile.sample_size:,} of {profile.total_row_count:,} rows — rates "
+            "(null %, outlier rate) describe the dataset; distinct and unique-row "
+            "counts refer to the sample and are approximate.</p>"
+        )
 
     def __recommendationSection(self, recommendations: recommendationReport) -> str:
         """
@@ -377,7 +466,7 @@ class reportEngine:
             )
         return f'<ul class="rec-list">{"".join(items)}</ul>'
 
-    def __card(self, title: str, body: str, count: Optional[int] = None) -> str:
+    def __card(self, title: str, body: str, count: int | None = None) -> str:
         """
         Wraps a section body into a titled card.
         @param title : The section title.

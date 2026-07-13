@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 
 @dataclass
@@ -15,7 +14,7 @@ class InferredColumn:
     comment: str
     total_count: int
     valid_count: int
-    semantic_type: Optional[str] = None
+    semantic_type: str | None = None
 
 
 class schemaType(Enum):
@@ -57,7 +56,7 @@ schemaFormats: dict[str, str] = {
     "BOOLEAN": r"^(?:true|false|True|False|TRUE|FALSE|1|0)$",
     "SEPARATED_LIST": r"^[^,;/\\.]+(?:[,;/\\.][^,;/\\.]+)*$",
 }
-    
+
 
 class schemaConstraint(Enum):
     """
@@ -70,5 +69,5 @@ class schemaConstraint(Enum):
     MAX_LENGTH = "MAX_LENGTH"
     MIN_VALUE = "MIN_VALUE"
     MAX_VALUE = "MAX_VALUE"
-    
-    
+
+

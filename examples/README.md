@@ -13,7 +13,7 @@ The engine reads three configuration sources:
 ```
 dq-engine init --clientname acme --projectname demo ^
     --workingdir C:\dq\demo --inputdir C:\dq\demo\input --outputdir C:\dq\demo\output ^
-    --rulesconfig C:\dq\demo\rules.yaml --environmentconfig C:\dq\demo\env.json --no-encrypt
+    --rulesconfig C:\dq\demo\rules.yaml
 
 dq-engine audit acme --project demo      # data quality report (HTML) in the output dir
 dq-engine profile acme --project demo    # profiling-only report
@@ -26,11 +26,13 @@ on Windows) and can be overridden with the `DQ_ENGINE_DB` environment variable.
 ## `config.json` — input description
 
 JSON cannot carry comments, so the fields are documented here; see
-`config.csv.json` and `config.sqlite.json` for working examples.
+`config.csv.json`, `config.parquet.json`, `config.ndjson.json` and
+`config.sqlite.json` for working examples.
 
 Common field:
 
-- `type` (required) — `"csv"`, `"excel"` or `"sqlite"`.
+- `type` (required) — `"csv"`, `"excel"`, `"parquet"`, `"ndjson"` (alias
+  `"jsonl"`) or `"sqlite"`.
 
 ### type: csv
 
@@ -45,10 +47,23 @@ Common field:
 - `hasheader` (optional, default `true`).
 - `cell_range` (optional) — e.g. `"A1:D100"`.
 
+### type: parquet
+
+- `file_path` (required) — path of the Parquet file. No format options:
+  Parquet files are self-describing.
+
+### type: ndjson (alias: jsonl)
+
+- `file_path` (required) — path of the newline-delimited JSON file
+  (one JSON object per line).
+
 ### type: sqlite
 
 - `connection_uri` (required) — e.g. `sqlite:///path/to/database.db`
-  (on Windows: `sqlite://C:/path/to/database.db`).
+  (on Windows: `sqlite://C:/path/to/database.db`), or a credential reference
+  `"env:VAR_NAME"` resolved from the environment at load time — the
+  recommended form, so no connection string sits in the file (this is what
+  `config.sqlite.json` demonstrates).
 - `query` (required) — the SELECT that produces the dataset to audit.
 
 Legacy aliases `delimiter` (→ `separator`) and `has_header` (→ `hasheader`)

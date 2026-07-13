@@ -1,5 +1,5 @@
-import polars as pl
 import openpyxl as px
+import polars as pl
 
 from source.bootstrap.connectors.aconnector import abstractConnector
 from source.helpers.errors import ExcelReadError
@@ -9,18 +9,22 @@ class ExcelLoader(abstractConnector):
     def __init__(self, file_path: str) -> None:
         self.file_path = file_path
 
-    def load(self, params: dict = None) -> pl.DataFrame:
+    def load(self, params: dict = None) -> pl.LazyFrame:
         """
-        Loads an Excel file and returns a Polars DataFrame.
+        Loads an Excel file and returns a Polars LazyFrame.
+
+        Excel has no scan path (openpyxl reads the workbook row by row), so
+        the sheet is materialized eagerly and wrapped lazily — a documented
+        limitation: Excel sources must fit in memory.
 
         @param params : A dictionary containing parameters for loading the Excel file.
-        @return       : A Polars DataFrame.
+        @return       : A Polars LazyFrame over the loaded sheet.
         @raise ExcelReadError : If the file cannot be read.
         """
         sheet_name = params.get("sheet_name") if params else None
         hasheader = params.get("hasheader", True) if params else True
         cell_range = params.get("cell_range") if params else None
-        return self.readExcelWithDataRange(sheet_name=sheet_name, cell_range=cell_range, header=hasheader)
+        return self.readExcelWithDataRange(sheet_name=sheet_name, cell_range=cell_range, header=hasheader).lazy()
 
     def readExcelWithDataRange(
         self,
@@ -78,7 +82,7 @@ class ExcelLoader(abstractConnector):
                 values_only=True,
             ):
                 if headers:
-                    data.append(dict(zip(headers, row)))
+                    data.append(dict(zip(headers, row, strict=False)))
                 else:
                     data.append(list(row))
 

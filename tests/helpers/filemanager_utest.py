@@ -136,9 +136,9 @@ class TestCreateDirectory(unittest.TestCase):
 
     def test_error_code_is_E010(self):
         from unittest.mock import patch
-        with patch("os.makedirs", side_effect=OSError("Permission denied")):
-            with self.assertRaises(DirectoryCreateError) as cm:
-                self.fm.createDirectory("/some/path")
+        with patch("os.makedirs", side_effect=OSError("Permission denied")), \
+                self.assertRaises(DirectoryCreateError) as cm:
+            self.fm.createDirectory("/some/path")
         self.assertEqual(cm.exception.error_code, "E010")
 
 

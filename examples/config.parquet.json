@@ -1,0 +1,4 @@
+{
+    "type": "parquet",
+    "file_path": "customers.parquet"
+}

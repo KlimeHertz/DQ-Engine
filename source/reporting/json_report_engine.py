@@ -4,8 +4,10 @@ from dataclasses import asdict
 
 from source.helpers.errors import DQEngineError, ReportGenerationError
 
-# Bumped whenever the shape of the JSON results document changes, so
-# downstream consumers (dashboards, CI gates) can detect incompatibilities.
+# Versioning policy: ADDITIVE changes (new fields, new optional keys) keep
+# the version — consumers must tolerate unknown fields. The version bumps on
+# the first BREAKING change (renamed/removed/retyped fields), so downstream
+# consumers (dashboards, CI gates) can detect incompatibilities.
 SCHEMA_VERSION = 1
 
 

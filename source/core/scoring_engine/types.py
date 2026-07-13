@@ -1,5 +1,4 @@
-from dataclasses import dataclass, field, asdict
-from typing import Optional
+from dataclasses import asdict, dataclass, field
 
 
 @dataclass(frozen=True)
@@ -11,11 +10,14 @@ class ruleScore:
     dimension: str
     score: float
     passed: bool
-    valid_count: Optional[int] = None
-    invalid_count: Optional[int] = None
-    valid_rate: Optional[float] = None
-    threshold: Optional[float] = None
-    column_id: Optional[str] = None
+    valid_count: int | None = None
+    invalid_count: int | None = None
+    valid_rate: float | None = None
+    threshold: float | None = None
+    column_id: str | None = None
+    rule_id: str | None = None
+    severity: str = "medium"
+    weight: float = 1.0
 
 
 @dataclass
@@ -40,9 +42,9 @@ class dataQualityScore:
     """
     overall_score: float
     grade: str
-    validation_score: Optional[float]
-    profiling_score: Optional[float]
-    inference_score: Optional[float]
+    validation_score: float | None
+    profiling_score: float | None
+    inference_score: float | None
     dimension_scores: dict[str, dimensionScore]
     rule_scores: list[ruleScore]
     column_scores: dict[str, float]
@@ -51,7 +53,7 @@ class dataQualityScore:
     source_weights: dict[str, float]
     scored_at: str
 
-    def toDict(self) -> dict:
+    def toDict(self) -> dict[str, object]:
         """
         Serializes the scoring object into plain dictionaries.
         @return : A dictionary representation of the data quality score.

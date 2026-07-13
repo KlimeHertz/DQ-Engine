@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import yaml
 
-from source.helpers.errors import ConfigLoadError, ContextLoadError, ContextNotFoundError
 from source.bootstrap.config.config_manager import config_manager, contextLoader
+from source.helpers.errors import ConfigLoadError, ContextLoadError, ContextNotFoundError
 
 
 def make_rules_file(directory: str, content: dict = None) -> str:
@@ -63,7 +63,8 @@ class TestLoadRulesConfig(unittest.TestCase):
         self.assertIn(rules_file, str(cm.exception))
 
     def test_unimplemented_rule_fails_at_load_time(self):
-        rules = [{"rule_name": "data_latency", "column_id": "a", "threshold": 0.9}]
+        rules = [{"rule_name": "cross_table_consistency", "table_name": "t",
+                  "column_id": "a", "threshold": 0.9, "consistency_rule": "a >= 0"}]
         rules_file = make_rules_file(self.tmpdir, {"rules": rules})
         manager = config_manager(SimpleNamespace(rulesConfig=rules_file))
 

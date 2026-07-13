@@ -1,8 +1,12 @@
-from typing import NamedTuple, Tuple
+from typing import NamedTuple
+
 import polars as pl
-from source.helpers.errors import DQEngineError, InferenceError
-from source.core.profiling_engine import profilingEngine
+
 from source.core.inference_engine.types import InferredColumn, schemaConstraint, schemaFormats
+from source.core.polars_compat import collectStreaming, toLazy
+from source.core.profiling_engine import profilingEngine
+from source.helpers.errors import DQEngineError, InferenceError
+
 
 class inferedColumnType(NamedTuple):
     """
@@ -15,7 +19,7 @@ class inferedColumnType(NamedTuple):
     valid_count: int
 
 class InferenceEngine:
-    
+
     def __init__(self, data: pl.DataFrame, threshold: float = 0.9):
         self.data = data
         self.threshold = threshold
@@ -118,27 +122,32 @@ class InferenceEngine:
         except Exception as e:
             raise InferenceError(f"Failed to infer semantic types: {e}") from e
 
-    def inferConstraints(self, data: pl.DataFrame, inferedSchema: dict, threshold: float = 0.9,
-                         profile: dict = None) -> Tuple[dict, dict]:
+    def inferConstraints(self, data, inferedSchema: dict, threshold: float = 0.9,
+                         profile: dict = None, row_count: int = None) -> tuple[dict, dict]:
         """
-        Infers the constraints of the provided data.
+        Infers the constraints of the provided data in one aggregation pass,
+        streamed over the full dataset (DataFrame or LazyFrame input).
         @param data : The data to infer the constraints from.
         @param inferedSchema : The inferred schema of the data.
         @param threshold : The confidence threshold for inferring constraints.
         @param profile : An already-computed profile of the data; when given,
                          the internal re-profiling is skipped (the audit
                          pipeline profiles once and passes it in).
+        @param row_count : The dataset's row count; when omitted it is
+                           computed with one extra streaming pass.
         @return : A tuple containing the profile and a dictionary of inferred constraints.
         @raise InferenceError : If the constraint inference fails.
         """
         try:
             if profile is None:
                 profile = profilingEngine().profileData(data)
-            lf = data.lazy()
-            rowCount = data.height
+            lf = toLazy(data)
+            names = lf.collect_schema().names()
+            rowCount = row_count if row_count is not None \
+                else collectStreaming(lf.select(pl.len())).item()
             expressions = []
 
-            for column in data.columns:
+            for column in names:
                 expressions.extend([
                     pl.col(column).null_count().alias(f"{column}_null_count"),
                     pl.col(column).n_unique().alias(f"{column}_unique_count"),
@@ -163,13 +172,13 @@ class InferenceEngine:
                         pl.col(column).max().alias(f"{column}_max_value"),
                     ])
 
-            statistics = lf.select(expressions).collect().row(0, named=True)
+            statistics = collectStreaming(lf.select(expressions)).row(0, named=True)
 
             profile = self.__extendProfileWithStats(profile, statistics, inferedSchema)
 
-            constraints = {col: [] for col in data.columns}
+            constraints = {col: [] for col in names}
 
-            for col in data.columns:
+            for col in names:
                 col_type = inferedSchema[col].type
                 if col_type in ["String"]:
                     if (rowCount - statistics[f"{col}_empty_count"]) / rowCount > threshold:
@@ -190,9 +199,8 @@ class InferenceEngine:
                         constraints[col].append(schemaConstraint.PRIMARY_KEY.value)
                     constraints[col].append({schemaConstraint.MIN_VALUE.value: statistics[f"{col}_min_value"]})
                     constraints[col].append({schemaConstraint.MAX_VALUE.value: statistics[f"{col}_max_value"]})
-                if col_type in ["Boolean"]:
-                    if (rowCount - statistics[f"{col}_null_count"]) / rowCount > threshold:
-                        constraints[col].append(schemaConstraint.NOT_NULL.value)
+                if col_type in ["Boolean"] and (rowCount - statistics[f"{col}_null_count"]) / rowCount > threshold:
+                    constraints[col].append(schemaConstraint.NOT_NULL.value)
 
 
             return (profile, constraints)

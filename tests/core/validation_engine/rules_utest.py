@@ -2,9 +2,9 @@ import unittest
 
 import polars as pl
 
-from source.helpers.errors import ConfigLoadError
 from source.core.validation_engine.backends.polars_validator import polars_validator
 from source.core.validation_engine.rules import RULE_SPECS, Rule, columnIdOf, parseRules
+from source.helpers.errors import ConfigLoadError
 
 
 class TestRuleSpecsCatalogue(unittest.TestCase):
@@ -21,12 +21,11 @@ class TestRuleSpecsCatalogue(unittest.TestCase):
                 f"RULE_SPECS['{spec.name}'].method = '{spec.method}' is not a polars_validator method",
             )
 
-    def test_unimplemented_rules_are_the_documented_three(self):
+    def test_only_cross_table_consistency_remains_unimplemented(self):
+        # it presupposes a second data source, which the single-input
+        # config.json cannot express yet (see CHANGELOG for the design sketch)
         unimplemented = {name for name, spec in RULE_SPECS.items() if not spec.implemented}
-        self.assertEqual(
-            unimplemented,
-            {"cross_column_consistency", "cross_table_consistency", "data_latency"},
-        )
+        self.assertEqual(unimplemented, {"cross_table_consistency"})
 
     def test_every_spec_has_dimension_and_fix(self):
         for spec in RULE_SPECS.values():
@@ -34,8 +33,8 @@ class TestRuleSpecsCatalogue(unittest.TestCase):
             self.assertTrue(spec.fix)
 
     def test_derived_views_match_the_specs(self):
-        from source.core.scoring_engine.scoring_engine import scoringEngine
         from source.core.recommendation_engine.recommendation_engine import recommendationEngine
+        from source.core.scoring_engine.scoring_engine import scoringEngine
         self.assertEqual(scoringEngine.RULE_DIMENSIONS["not_null"], "completeness")
         self.assertEqual(set(scoringEngine.RULE_DIMENSIONS), set(RULE_SPECS))
         self.assertEqual(set(recommendationEngine.RULE_FIXES), set(RULE_SPECS))
@@ -84,10 +83,9 @@ class TestParseRules(unittest.TestCase):
 
     def test_unimplemented_rule_raises_at_parse_time(self):
         # §1.6's long-term home: unimplemented rules fail at load, not mid-audit
-        for name in ("cross_column_consistency", "cross_table_consistency", "data_latency"):
-            with self.assertRaises(ConfigLoadError) as cm:
-                parseRules([{"rule_name": name}])
-            self.assertIn("not implemented", str(cm.exception))
+        with self.assertRaises(ConfigLoadError) as cm:
+            parseRules([{"rule_name": "cross_table_consistency"}])
+        self.assertIn("not implemented", str(cm.exception))
 
     def test_custom_rule_is_rejected_from_config(self):
         with self.assertRaises(ConfigLoadError) as cm:
@@ -107,6 +105,43 @@ class TestParseRules(unittest.TestCase):
         self.assertEqual(parseRules([]), [])
 
 
+class TestSeverityAndWeight(unittest.TestCase):
+    """Optional per-rule keys: accepted everywhere, validated eagerly, kept
+    out of params so dispatch signatures never see them."""
+
+    def test_defaults_applied(self):
+        rules = parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9}])
+        self.assertEqual(rules[0].severity, "medium")
+        self.assertEqual(rules[0].weight, 1.0)
+
+    def test_severity_and_weight_accepted_and_normalized(self):
+        rules = parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9,
+                             "severity": "Critical", "weight": 3}])
+        self.assertEqual(rules[0].severity, "critical")
+        self.assertEqual(rules[0].weight, 3.0)
+
+    def test_optional_keys_stay_out_of_params(self):
+        rules = parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9,
+                             "severity": "high", "weight": 2}])
+        self.assertNotIn("severity", rules[0].params)
+        self.assertNotIn("weight", rules[0].params)
+
+    def test_invalid_severity_rejected_at_load(self):
+        from source.helpers.errors import ConfigLoadError
+        with self.assertRaises(ConfigLoadError) as cm:
+            parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9,
+                         "severity": "urgent"}], source="rules.yaml")
+        self.assertIn("severity", str(cm.exception))
+        self.assertIn("rules.yaml", str(cm.exception))
+
+    def test_invalid_weight_rejected_at_load(self):
+        from source.helpers.errors import ConfigLoadError
+        for bad in (0, -1, "heavy", True):
+            with self.assertRaises(ConfigLoadError, msg=repr(bad)):
+                parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9,
+                             "weight": bad}])
+
+
 class TestValidatorSupports(unittest.TestCase):
     def setUp(self):
         self.validator = polars_validator(pl.DataFrame({"a": [1]}))
@@ -116,8 +151,9 @@ class TestValidatorSupports(unittest.TestCase):
         self.assertTrue(self.validator.supports(rule))
 
     def test_does_not_support_unimplemented_rules(self):
-        rule = Rule(rule_id="x#0", name="data_latency", dimension="timeliness",
-                    params={"column_id": "a", "threshold": 0.9}, column_id="a")
+        rule = Rule(rule_id="x#0", name="cross_table_consistency", dimension="consistency",
+                    params={"table_name": "t", "column_id": "a", "threshold": 0.9,
+                            "consistency_rule": "a >= 0"}, column_id="a")
         self.assertFalse(self.validator.supports(rule))
 
     def test_does_not_support_unknown_rules(self):

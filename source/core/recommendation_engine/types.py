@@ -1,6 +1,5 @@
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass
 from enum import Enum
-from typing import Optional
 
 
 class recommendationSeverity(Enum):
@@ -21,8 +20,8 @@ class recommendation:
     severity: str
     dimension: str
     source: str
-    column: Optional[str] = None
-    suggested_rule: Optional[dict] = None
+    column: str | None = None
+    suggested_rule: dict[str, object] | None = None
 
 
 @dataclass
@@ -35,7 +34,7 @@ class recommendationReport:
     global_recommendations: list[recommendation]
     generated_at: str
 
-    def toDict(self) -> dict:
+    def toDict(self) -> dict[str, object]:
         """
         Serializes the recommendation report into plain dictionaries.
         @return : A dictionary representation of the recommendation report.

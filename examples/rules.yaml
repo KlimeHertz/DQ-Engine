@@ -11,6 +11,14 @@
 # Most rules take a `threshold` between 0 and 1: the rule passes when at
 # least that share of rows is valid. `data_freshness` is the one exception —
 # its threshold is a number of days (see below).
+#
+# Every rule also accepts two OPTIONAL keys:
+#   severity: critical | high | medium (default) | low
+#       Presentational: report ordering and the JSON payload (so a wrapper
+#       can page on failed critical rules). Never changes the score.
+#   weight: number > 0 (default 1.0)
+#       Scales the rule's contribution to its dimension's score (weighted
+#       average within the dimension).
 
 rules:
   # --- completeness -----------------------------------------------------
@@ -19,6 +27,8 @@ rules:
   - rule_name: not_null
     column_id: customer_email
     threshold: 0.99
+    severity: critical    # a page, not a note (optional; default: medium)
+    weight: 2.0           # counts double within completeness (optional)
 
   # --- validity -----------------------------------------------------
 
@@ -110,18 +120,29 @@ rules:
     column_id: order_date
     threshold: 7
 
+  # --- consistency: a safe one-comparison expression over the row ---------
+  # Grammar: column OP column | column OP number | column OP 'string' |
+  # column OP column +/- number, with OP one of >= <= > < == !=.
+  # Every referenced column must appear in column_ids. A row where either
+  # side is null counts as a failure.
+  - rule_name: cross_column_consistency
+    column_ids: [start_date, end_date]
+    threshold: 1.0
+    consistency_rule: "end_date >= start_date"
+
+  # --- timeliness: rows must be recent ------------------------------------
+  # A row is valid when now - column <= max_age_days; threshold keeps its
+  # universal meaning (minimum share of valid rows).
+  - rule_name: data_latency
+    column_id: order_date
+    max_age_days: 30
+    threshold: 0.9
+
   # --- not yet implemented — listed for reference only -------------------
-  # These are recognized by the engine but rejected at load time with a
-  # clear "not implemented" error; do not uncomment them in a real file.
-  # - rule_name: cross_column_consistency
-  #   column_ids: [start_date, end_date]
-  #   threshold: 1.0
-  #   consistency_rule: "end_date >= start_date"
+  # Recognized by the engine but rejected at load time: it presupposes a
+  # second data source, which config.json cannot describe yet.
   # - rule_name: cross_table_consistency
   #   table_name: customers
   #   column_id: customer_id
   #   threshold: 1.0
   #   consistency_rule: "exists in customers.id"
-  # - rule_name: data_latency
-  #   column_id: ingested_at
-  #   threshold: 1.0

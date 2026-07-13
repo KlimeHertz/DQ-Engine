@@ -1,16 +1,15 @@
 from datetime import datetime, timezone
-from typing import Optional
 
-from source.helpers.errors import DQEngineError, RecommendationError
-from source.core.scoring_engine.scoring_engine import scoringEngine
-from source.core.scoring_engine.types import dataQualityScore
 from source.core.inference_engine.types import schemaFormats
-from source.core.validation_engine.rules import RULE_SPECS
 from source.core.recommendation_engine.types import (
     recommendation,
     recommendationReport,
     recommendationSeverity,
 )
+from source.core.scoring_engine.scoring_engine import scoringEngine
+from source.core.scoring_engine.types import dataQualityScore
+from source.core.validation_engine.rules import RULE_SPECS
+from source.helpers.errors import DQEngineError, RecommendationError
 
 
 class recommendationEngine:
@@ -66,7 +65,8 @@ class recommendationEngine:
                 recommendations.append(self.__ruleRecommendation(
                     rule_name=result.rule_name,
                     severity=severity,
-                    detail=f"{result.invalid_count} invalid records ({valid_rate * 100:.1f}% valid, threshold {result.threshold * 100:.1f}%)",
+                    detail=f"{result.invalid_count} invalid records "
+                           f"({valid_rate * 100:.1f}% valid, threshold {result.threshold * 100:.1f}%)",
                     column=result.column_id,
                 ))
 
@@ -108,9 +108,11 @@ class recommendationEngine:
                         column=col,
                     ))
                 elif null_pct > 0.0:
-                    severity = recommendationSeverity.HIGH if null_pct >= self.null_pct_high else recommendationSeverity.MEDIUM
+                    severity = (recommendationSeverity.HIGH if null_pct >= self.null_pct_high
+                                else recommendationSeverity.MEDIUM)
                     recommendations.append(recommendation(
-                        message=f"Column '{col}' has {null_pct:.1f}% missing values; impute them or fix the extraction, and enforce a not_null rule.",
+                        message=f"Column '{col}' has {null_pct:.1f}% missing values; impute them "
+                                f"or fix the extraction, and enforce a not_null rule.",
                         severity=severity.value,
                         dimension="completeness",
                         source="profiling",
@@ -122,7 +124,8 @@ class recommendationEngine:
                     outliers = float(column_profile.outlier_count)
                     if outliers / count > self.outlier_rate_threshold:
                         recommendations.append(recommendation(
-                            message=f"Column '{col}' has {int(outliers)} outliers (|z-score| > 3); review them and consider capping or a range rule.",
+                            message=f"Column '{col}' has {int(outliers)} outliers (|z-score| > 3); "
+                                    f"review them and consider capping or a range rule.",
                             severity=recommendationSeverity.MEDIUM.value,
                             dimension="validity",
                             source="profiling",
@@ -132,7 +135,8 @@ class recommendationEngine:
 
                 if count > 1 and distinct == 1:
                     recommendations.append(recommendation(
-                        message=f"Column '{col}' contains a single distinct value; consider dropping it or checking its extraction.",
+                        message=f"Column '{col}' contains a single distinct value; "
+                                f"consider dropping it or checking its extraction.",
                         severity=recommendationSeverity.LOW.value,
                         dimension="validity",
                         source="profiling",
@@ -163,7 +167,8 @@ class recommendationEngine:
 
                 if confidence < self.confidence_threshold:
                     recommendations.append(recommendation(
-                        message=f"Column '{col}' has mixed content (best type '{inferred_type}' at {confidence * 100:.1f}% confidence); clean the inconsistent values.",
+                        message=f"Column '{col}' has mixed content (best type '{inferred_type}' at "
+                                f"{confidence * 100:.1f}% confidence); clean the inconsistent values.",
                         severity=recommendationSeverity.HIGH.value,
                         dimension="validity",
                         source="inference",
@@ -171,19 +176,22 @@ class recommendationEngine:
                     ))
                 elif inferred_type != "String":
                     recommendations.append(recommendation(
-                        message=f"Column '{col}' is castable to '{inferred_type}'; store it with that type and enforce it with a type_castable rule.",
+                        message=f"Column '{col}' is castable to '{inferred_type}'; store it with "
+                                f"that type and enforce it with a type_castable rule.",
                         severity=recommendationSeverity.LOW.value,
                         dimension="validity",
                         source="inference",
                         column=col,
-                        suggested_rule={"rule_name": "type_castable", "column_id": col, "data_type": inferred_type, "threshold": 0.9},
+                        suggested_rule={"rule_name": "type_castable", "column_id": col,
+                                        "data_type": inferred_type, "threshold": 0.9},
                     ))
 
                 total_count = int(info.total_count or 0)
                 valid_count = int(info.valid_count if info.valid_count is not None else total_count)
                 if total_count > 0 and valid_count < total_count:
                     recommendations.append(recommendation(
-                        message=f"Column '{col}' contains {total_count - valid_count} null-like placeholder values (e.g. 'n/a', 'none', '-'); normalize them to real nulls.",
+                        message=f"Column '{col}' contains {total_count - valid_count} null-like placeholder "
+                                f"values (e.g. 'n/a', 'none', '-'); normalize them to real nulls.",
                         severity=recommendationSeverity.MEDIUM.value,
                         dimension="completeness",
                         source="inference",
@@ -198,7 +206,8 @@ class recommendationEngine:
                         dimension="validity",
                         source="inference",
                         column=col,
-                        suggested_rule={"rule_name": "regex", "column_id": col, "regex_pattern": schemaFormats[semantic_type], "threshold": 0.9},
+                        suggested_rule={"rule_name": "regex", "column_id": col,
+                                        "regex_pattern": schemaFormats[semantic_type], "threshold": 0.9},
                     ))
 
                 if recommendations:
@@ -223,7 +232,8 @@ class recommendationEngine:
 
             if score.grade in ("D", "F"):
                 global_recommendations.append(recommendation(
-                    message=f"Overall data quality is poor (score {score.overall_score:.1f}, grade {score.grade}); prioritize the failed rules and weakest columns below.",
+                    message=f"Overall data quality is poor (score {score.overall_score:.1f}, grade "
+                            f"{score.grade}); prioritize the failed rules and weakest columns below.",
                     severity=recommendationSeverity.HIGH.value,
                     dimension="overall",
                     source="scoring",
@@ -232,7 +242,9 @@ class recommendationEngine:
             for dimension, dim_score in score.dimension_scores.items():
                 if dim_score.score < self.score_threshold:
                     global_recommendations.append(recommendation(
-                        message=f"Dimension '{dimension}' is weak (score {dim_score.score:.1f}, {dim_score.failed_count} failed rules). {self.DIMENSION_FIXES.get(dimension, '')}".strip(),
+                        message=(f"Dimension '{dimension}' is weak (score {dim_score.score:.1f}, "
+                                 f"{dim_score.failed_count} failed rules). "
+                                 f"{self.DIMENSION_FIXES.get(dimension, '')}").strip(),
                         severity=recommendationSeverity.MEDIUM.value,
                         dimension=dimension,
                         source="scoring",
@@ -241,7 +253,8 @@ class recommendationEngine:
             for col, col_score in score.column_scores.items():
                 if col_score < self.score_threshold:
                     column_recommendations[col] = [recommendation(
-                        message=f"Column '{col}' has a low quality score ({col_score:.1f}); prioritize it when fixing data quality issues.",
+                        message=f"Column '{col}' has a low quality score ({col_score:.1f}); "
+                                f"prioritize it when fixing data quality issues.",
                         severity=recommendationSeverity.MEDIUM.value,
                         dimension="overall",
                         source="scoring",
@@ -256,10 +269,10 @@ class recommendationEngine:
             raise RecommendationError(f"Failed to generate scoring recommendations: {e}") from e
 
     def compileRecommendations(self,
-                               score: Optional[dataQualityScore] = None,
-                               validation_results: Optional[dict] = None,
-                               profile: Optional[dict] = None,
-                               inferred_schema: Optional[dict] = None) -> recommendationReport:
+                               score: dataQualityScore | None = None,
+                               validation_results: dict | None = None,
+                               profile: dict | None = None,
+                               inferred_schema: dict | None = None) -> recommendationReport:
         """
         Compiles the recommendations from every provided engine result into a
         single report, split by column with a global section at the end.

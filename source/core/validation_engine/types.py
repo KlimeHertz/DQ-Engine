@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -13,7 +12,10 @@ class RuleOutcome:
     valid_rate: float
     threshold: float
     is_valid: bool
-    column_id: Optional[str] = None
+    column_id: str | None = None
+    rule_id: str | None = None
+    severity: str = "medium"
+    weight: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -23,7 +25,10 @@ class ScalarOutcome:
     """
     rule_name: str
     result: bool
-    column_id: Optional[str] = None
+    column_id: str | None = None
+    rule_id: str | None = None
+    severity: str = "medium"
+    weight: float = 1.0
 
 
 @dataclass
@@ -31,5 +36,5 @@ class ValidationResults:
     """
     Everything a validation backend produced for one dataset.
     """
-    expression_results: list = field(default_factory=list)   # list[RuleOutcome]
-    scalar_results: list = field(default_factory=list)       # list[ScalarOutcome]
+    expression_results: list[RuleOutcome] = field(default_factory=list)
+    scalar_results: list[ScalarOutcome] = field(default_factory=list)

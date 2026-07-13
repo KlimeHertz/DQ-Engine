@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import yaml
 
+from source.cli.context import context
 from source.helpers.errors import (
     ContextRegistrationError,
     InputDirCreationError,
@@ -14,7 +15,6 @@ from source.helpers.errors import (
     OutputDirCreationError,
     WorkingDirCreationError,
 )
-from source.cli.context import context
 
 
 def make_rules_file(directory: str, content: dict = None) -> str:

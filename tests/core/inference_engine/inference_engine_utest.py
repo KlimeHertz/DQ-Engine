@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import polars as pl
+
 from source.core.inference_engine.inference_engine import InferenceEngine, inferedColumnType
 from source.core.inference_engine.types import InferredColumn
 from source.core.profiling_engine import profilingEngine

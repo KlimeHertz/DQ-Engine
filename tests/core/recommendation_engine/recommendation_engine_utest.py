@@ -1,13 +1,15 @@
 import unittest
+
 import polars as pl
-from source.core.recommendation_engine.recommendation_engine import recommendationEngine
-from source.core.recommendation_engine.types import recommendation, recommendationReport
-from source.core.scoring_engine.scoring_engine import scoringEngine
+
+from source.core.inference_engine.types import InferredColumn
 from source.core.profiling_engine.profiling_engine import profilingEngine
+from source.core.recommendation_engine.recommendation_engine import recommendationEngine
+from source.core.recommendation_engine.types import recommendationReport
+from source.core.scoring_engine.scoring_engine import scoringEngine
 from source.core.validation_engine.backends.polars_validator import polars_validator
 from source.core.validation_engine.rules import parseRules
 from source.core.validation_engine.types import RuleOutcome, ScalarOutcome, ValidationResults
-from source.core.inference_engine.types import InferredColumn
 from source.helpers.errors import RecommendationError
 
 
@@ -151,7 +153,8 @@ class TestRecommendFromInference(unittest.TestCase):
         self.assertIn("null-like placeholder", recommendations["a"][0].message)
 
     def test_semantic_type_suggests_regex_rule(self):
-        schema = {"a": InferredColumn(type="String", confidence=1.0, comment="", total_count=10, valid_count=10, semantic_type="EMAIL")}
+        schema = {"a": InferredColumn(type="String", confidence=1.0, comment="",
+                                      total_count=10, valid_count=10, semantic_type="EMAIL")}
         recommendations = self.engine.recommendFromInference(schema)
         rec = recommendations["a"][0]
         self.assertIn("EMAIL", rec.message)

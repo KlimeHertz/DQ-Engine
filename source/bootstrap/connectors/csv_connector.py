@@ -8,18 +8,29 @@ class CSVLoader(abstractConnector):
     def __init__(self, file_path: str):
         self.file_path = file_path
 
-    def load(self, params: dict = None) -> pl.DataFrame:
+    def load(self, params: dict = None) -> pl.LazyFrame:
         """
-        Loads a CSV file and returns a Polars DataFrame.
+        Opens a CSV file as a lazy scan, so downstream stages stream over it
+        instead of materializing the whole file in memory.
 
         @param params : A dictionary containing parameters for loading the CSV file.
-        @return       : A Polars DataFrame.
-        @raise CSVReadError : If the file cannot be read.
+        @return       : A Polars LazyFrame backed by a CSV scan.
+        @raise CSVReadError : If the file cannot be opened or its header parsed.
+                              (Malformed rows deeper in the file surface at
+                              collect time, in the consuming stage.)
         """
         hasheader = params.get("hasheader", True) if params else True
         separator = params.get("separator", ",") if params else ","
 
-        return self.readCSV(hasheader=hasheader, separator=separator)
+        try:
+            lf = pl.scan_csv(self.file_path, has_header=hasheader, separator=separator)
+            # probe the schema now: it forces the file open + header parse, so
+            # an unreadable file fails here with connector attribution instead
+            # of mid-pipeline at the first collect
+            lf.collect_schema()
+            return lf
+        except Exception as e:
+            raise CSVReadError(f"'{self.file_path}': {e}") from e
 
     def readCSV(self, hasheader: bool = True, separator: str = ",") -> pl.DataFrame:
         """

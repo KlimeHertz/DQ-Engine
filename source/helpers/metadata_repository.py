@@ -1,16 +1,18 @@
-import sqlite3
 from enum import Enum
 
+from source.helpers.db_drivers import driverFor
 from source.helpers.db_path import getDatabasePath
 from source.helpers.errors import (
     ContextLoadError,
     ContextRegistrationError,
-    DatabaseConnectionError,
     DQEngineError,
     ErrorLogError,
     ErrorsHistoryError,
+    HistoryPruneError,
     ProcessedFileLogError,
     ProcessedFilesHistoryError,
+    RunScoreLogError,
+    ScoreHistoryError,
 )
 from source.logger import get_logger
 
@@ -47,21 +49,37 @@ _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS errors "
     "(id TEXT PRIMARY KEY, run_id TEXT, client_name TEXT, error_code TEXT, error_msg TEXT, "
     "occurred_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
+
+    # added post-0.1.0: additive CREATE TABLE IF NOT EXISTS, so existing user
+    # databases absorb it with no migration step. dimension_scores and
+    # stage_timings hold JSON text (portable across both drivers, no schema
+    # churn when dimensions change).
+    "CREATE TABLE IF NOT EXISTS run_scores "
+    "(id TEXT PRIMARY KEY, run_id TEXT, client_name TEXT, project_name TEXT, "
+    "dataset_name TEXT, overall_score REAL, grade TEXT, dimension_scores TEXT, "
+    "stage_timings TEXT, scored_at TEXT)",
 )
 
 
 class MetadataRepository:
     """
-    Single owner of the engine's metadata database (DQEngine.db): contexts and
-    run history. All SQL against the metadata tables lives in this class; the
+    Single owner of the engine's metadata database: contexts and run history.
+    All SQL against the metadata tables lives in this class; the
     SQLiteConnector in bootstrap/connectors is only a user-data source connector.
 
-    @param db_path : Optional path of the metadata database file; defaults to
-                     the centralized location from getDatabasePath().
+    The storage is a per-user SQLite file by default; pointing DQ_ENGINE_DB
+    (or db_path) at a postgresql:// DSN selects the shared Postgres backend,
+    so a team shares contexts and run history. Every statement is
+    dialect-neutral; the drivers only adapt connections, paramstyle and row
+    shape.
+
+    @param db_path : Optional location — a metadata database file path or a
+                     postgresql:// DSN; defaults to getDatabasePath().
     """
 
     def __init__(self, db_path: str = None):
         self.db_path = db_path or getDatabasePath()
+        self._driver = driverFor(self.db_path)
         self._schema_ready = False
 
     def ensureSchema(self) -> None:
@@ -71,47 +89,22 @@ class MetadataRepository:
         requiring `init` to have been run first.
         @raise DatabaseConnectionError : If the database cannot be opened.
         """
-        connection = self.__connect()
-        try:
-            for statement in _SCHEMA:
-                connection.execute(statement)
-            connection.commit()
-            self._schema_ready = True
-        finally:
-            connection.close()
-
-    def __connect(self) -> sqlite3.Connection:
-        """
-        private
-        Opens a connection to the metadata database with name-based row access.
-        @return : The SQLite connection object.
-        @raise DatabaseConnectionError : If the connection fails.
-        """
-        try:
-            connection = sqlite3.connect(self.db_path)
-            connection.row_factory = sqlite3.Row
-            return connection
-        except sqlite3.Error as e:
-            raise DatabaseConnectionError(f"Error connecting to metadata database: {e}") from e
+        for statement in _SCHEMA:
+            self._driver.execute(statement)
+        self._schema_ready = True
 
     def __execute(self, query: str, params=None) -> list:
         """
         private
-        Ensures the schema, then runs one query on a fresh connection
-        (commit + close per operation).
-        @param query : The SQL query to be executed.
-        @param params : Optional parameters for parameterized queries.
-        @return : The fetched rows.
+        Ensures the schema, then runs one statement through the driver
+        (fresh connection, commit + close per operation).
+        @param query : The SQL query with :name placeholders.
+        @param params : Optional named parameters.
+        @return : The fetched rows as name-keyed dictionaries.
         """
         if not self._schema_ready:
             self.ensureSchema()
-        connection = self.__connect()
-        try:
-            cursor = connection.execute(query, params) if params is not None else connection.execute(query)
-            connection.commit()
-            return cursor.fetchall()
-        finally:
-            connection.close()
+        return self._driver.execute(query, params)
 
     # ------------------------------------------------------------------ context
 
@@ -124,8 +117,10 @@ class MetadataRepository:
         """
         try:
             self.__execute(
-                "INSERT INTO context (id, client_name, project_name, working_dir, input_dir, output_dir, rules_config, run_id) "
-                "VALUES (:id, :client_name, :project_name, :working_dir, :input_dir, :output_dir, :rules_config, :run_id)",
+                "INSERT INTO context (id, client_name, project_name, working_dir, "
+                "input_dir, output_dir, rules_config, run_id) "
+                "VALUES (:id, :client_name, :project_name, :working_dir, "
+                ":input_dir, :output_dir, :rules_config, :run_id)",
                 {
                     "id": id, "client_name": client_name, "project_name": project_name,
                     "working_dir": working_dir, "input_dir": input_dir, "output_dir": output_dir,
@@ -223,6 +218,161 @@ class MetadataRepository:
         except Exception as e:
             raise ErrorLogError(str(e)) from e
 
+    def logRunScore(self, params: dict) -> bool:
+        """
+        Records one audit's score for trend analysis.
+        @param params : id, run_id, client_name, project_name, dataset_name,
+                        overall_score, grade, dimension_scores (JSON text),
+                        stage_timings (JSON text or None), scored_at.
+        @return : True if the insert succeeded.
+        @raise RunScoreLogError : If the insert fails.
+        """
+        try:
+            self.__execute(
+                "INSERT INTO run_scores (id, run_id, client_name, project_name, dataset_name, "
+                "overall_score, grade, dimension_scores, stage_timings, scored_at) "
+                "VALUES (:id, :run_id, :client_name, :project_name, :dataset_name, "
+                ":overall_score, :grade, :dimension_scores, :stage_timings, :scored_at)",
+                params,
+            )
+            return True
+        except DQEngineError:
+            raise
+        except Exception as e:
+            raise RunScoreLogError(str(e)) from e
+
+    def getScoreHistory(self, client_name: str, project_name: str = None) -> list[dict]:
+        """
+        Retrieves the score history of a client, chronological (oldest first).
+        @param client_name : The name of the project owner.
+        @param project_name : Optional project filter.
+        @return : A list of name-keyed rows.
+        @raise ScoreHistoryError : If the query fails.
+        """
+        try:
+            if project_name is not None:
+                return self.__execute(
+                    "SELECT run_id, project_name, dataset_name, overall_score, grade, "
+                    "dimension_scores, stage_timings, scored_at FROM run_scores "
+                    "WHERE client_name = :client_name AND project_name = :project_name "
+                    "ORDER BY scored_at ASC",
+                    {"client_name": client_name, "project_name": project_name},
+                )
+            return self.__execute(
+                "SELECT run_id, project_name, dataset_name, overall_score, grade, "
+                "dimension_scores, stage_timings, scored_at FROM run_scores "
+                "WHERE client_name = :client_name ORDER BY scored_at ASC",
+                {"client_name": client_name},
+            )
+        except DQEngineError:
+            raise
+        except Exception as e:
+            raise ScoreHistoryError(str(e)) from e
+
+    def getPreviousScore(self, client_name: str, project_name: str, before_run_id: str) -> dict:
+        """
+        Retrieves the most recent recorded score of a project, excluding the
+        given run — the comparison point for "vs previous run" deltas. Scores
+        are only recorded for successful audits, so this is inherently the
+        last SUCCESS.
+        @param client_name : The name of the project owner.
+        @param project_name : The project name.
+        @param before_run_id : The current run to exclude.
+        @return : The row dictionary, or None when there is no previous score.
+        @raise ScoreHistoryError : If the query fails.
+        """
+        try:
+            rows = self.__execute(
+                "SELECT run_id, overall_score, grade, dimension_scores, scored_at "
+                "FROM run_scores WHERE client_name = :client_name "
+                "AND project_name = :project_name AND run_id != :before_run_id "
+                "ORDER BY scored_at DESC LIMIT 1",
+                {"client_name": client_name, "project_name": project_name,
+                 "before_run_id": before_run_id},
+            )
+            return rows[0] if rows else None
+        except DQEngineError:
+            raise
+        except Exception as e:
+            raise ScoreHistoryError(str(e)) from e
+
+    # tables holding per-run history; contexts are configuration, never pruned
+    HISTORY_TABLES = ("processed_files", "processed_files_metadata", "errors", "run_scores")
+
+    def pruneHistory(self, client_name: str, keep_days: int = None, keep_runs: int = None,
+                     dry_run: bool = False) -> dict:
+        """
+        Deletes old run history for a client — metadata rows only, never
+        report files on disk. A run is kept when it satisfies EVERY given
+        retention criterion: newer than keep_days (last activity), and among
+        the newest keep_runs runs. Contexts are configuration and are never
+        pruned.
+
+        @param client_name : The name of the project owner.
+        @param keep_days : Keep runs whose last activity is at most this many
+                           days old.
+        @param keep_runs : Keep at most this many most-recent runs.
+        @param dry_run : When True, nothing is deleted; the counts report
+                         what would be.
+        @return : {"runs": n, "<table>": rows_deleted_per_table...}.
+        @raise HistoryPruneError : If no criterion is given or the pruning fails.
+        """
+        import datetime as _datetime
+
+        if keep_days is None and keep_runs is None:
+            raise HistoryPruneError("at least one of keep_days / keep_runs is required")
+        try:
+            # last activity per run, dialect-free: decided in Python
+            activity = {}
+            for row in self.__execute(
+                    "SELECT run_id, MAX(processed_at) AS last_at FROM processed_files "
+                    "WHERE client_name = :client_name GROUP BY run_id",
+                    {"client_name": client_name}):
+                activity[row["run_id"]] = str(row["last_at"])
+            for row in self.__execute(
+                    "SELECT run_id, MAX(scored_at) AS last_at FROM run_scores "
+                    "WHERE client_name = :client_name GROUP BY run_id",
+                    {"client_name": client_name}):
+                last = str(row["last_at"])
+                if row["run_id"] not in activity or last > activity[row["run_id"]]:
+                    activity[row["run_id"]] = last
+
+            ordered = sorted(activity, key=lambda run_id: activity[run_id], reverse=True)
+            keep = set(ordered)
+            if keep_runs is not None:
+                keep &= set(ordered[:keep_runs])
+            if keep_days is not None:
+                cutoff = (_datetime.datetime.now() - _datetime.timedelta(days=keep_days)
+                          ).strftime("%Y-%m-%d %H:%M:%S")
+                keep &= {run_id for run_id in ordered if activity[run_id] >= cutoff}
+            prune = [run_id for run_id in ordered if run_id not in keep]
+
+            counts = {"runs": len(prune)}
+            for table in self.HISTORY_TABLES:
+                counts[table] = 0
+            if not prune:
+                return counts
+
+            placeholders = ", ".join(f":r{i}" for i in range(len(prune)))
+            params = {"client_name": client_name}
+            params.update({f"r{i}": run_id for i, run_id in enumerate(prune)})
+            for table in self.HISTORY_TABLES:
+                rows = self.__execute(
+                    f"SELECT COUNT(*) AS n FROM {table} "
+                    f"WHERE client_name = :client_name AND run_id IN ({placeholders})",
+                    params)
+                counts[table] = rows[0]["n"]
+                if not dry_run and counts[table]:
+                    self.__execute(
+                        f"DELETE FROM {table} "
+                        f"WHERE client_name = :client_name AND run_id IN ({placeholders})",
+                        params)
+            return counts
+        except DQEngineError:
+            raise
+        except Exception as e:
+            raise HistoryPruneError(str(e)) from e
+
     # ------------------------------------------------------------------ history reads
 
     def getProcessedFilesHistory(self, client_name: str) -> list[dict]:
@@ -234,7 +384,8 @@ class MetadataRepository:
         """
         try:
             rows = self.__execute(
-                "SELECT run_id, file_name, status, error_code, error_msg, rowCount, columnCount, execution_time_s "
+                "SELECT run_id, file_name, status, error_code, error_msg, "
+                'rowCount AS "rowCount", columnCount AS "columnCount", execution_time_s '
                 "FROM processed_files WHERE client_name = :client_name ORDER BY processed_at DESC",
                 {"client_name": client_name},
             )
