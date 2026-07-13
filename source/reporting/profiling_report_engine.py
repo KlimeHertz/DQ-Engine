@@ -63,6 +63,7 @@ class profilingReportEngine:
             generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
             sections = [
+                self.__sampledBanner(profile),
                 self.__overviewSection(profile),
                 self.__completenessSection(profile),
                 self.__statisticsSection(profile),
@@ -72,6 +73,8 @@ class profilingReportEngine:
             if dataset_name:
                 meta_parts.append(f'<span class="dataset">{escape(dataset_name)}</span>')
             meta_parts.append(f"Generated {escape(generated_at)}")
+            if profile.sampled:
+                meta_parts.append(f"Sampled ({profile.sample_size:,} of {profile.total_row_count:,} rows)")
             meta_html = '<span class="sep">·</span>'.join(meta_parts)
 
             return renderPage(
@@ -110,6 +113,22 @@ class profilingReportEngine:
     # ------------------------------------------------------------------
     # Sections
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def __sampledBanner(profile) -> str:
+        """
+        private
+        A notice shown when the statistics were computed on a sample
+        (--sample-size): rates transfer to the full dataset, counts do not.
+        """
+        if not profile.sampled:
+            return ""
+        return (
+            '<p class="muted">Profiling statistics computed on a sample of '
+            f"{profile.sample_size:,} of {profile.total_row_count:,} rows — rates "
+            "(null %, outlier rate) describe the dataset; distinct and unique-row "
+            "counts refer to the sample and are approximate.</p>"
+        )
 
     def __overviewSection(self, profile: dict) -> str:
         """

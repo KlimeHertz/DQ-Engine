@@ -252,6 +252,64 @@ class TestProfileRun(PipelineTestCase):
         self.repository.logError.assert_called_once()
 
 
+class TestSampledProfiling(PipelineTestCase):
+    """--sample-size: profiling runs on a systematic sample; validation and
+    row counts still describe the full dataset."""
+
+    def make_wide_data(self, rows=100):
+        return pl.DataFrame({
+            "age": list(range(rows)),
+            "name": [f"user{i}" for i in range(rows)],
+        })
+
+    def test_profile_is_marked_sampled_with_full_row_count(self):
+        self.mock_factory.get_connector.return_value.load.return_value = self.make_wide_data(100)
+        result = self.pipeline.run(self.ctx, self.input_config, sample_size=10)
+        self.assertTrue(result.profile.sampled)
+        self.assertLessEqual(result.profile.sample_size, 10)
+        self.assertEqual(result.profile.total_row_count, 100)
+        # the audit-level row count is the real dataset size, not the sample
+        self.assertEqual(result.row_count, 100)
+
+    def test_validation_still_runs_on_full_data(self):
+        self.mock_factory.get_connector.return_value.load.return_value = self.make_wide_data(100)
+        result = self.pipeline.run(self.ctx, self.input_config, sample_size=10)
+        # not_null on age over the FULL dataset: 100 valid rows, not 10
+        outcome = result.validation_results.expression_results[0]
+        self.assertEqual(outcome.valid_count + outcome.invalid_count, 100)
+
+    def test_sample_size_at_least_row_count_is_a_no_op(self):
+        self.mock_factory.get_connector.return_value.load.return_value = self.make_wide_data(20)
+        result = self.pipeline.run(self.ctx, self.input_config, sample_size=50)
+        self.assertFalse(result.profile.sampled)
+        self.assertIsNone(result.profile.total_row_count)
+        self.assertEqual(result.profile.row_count, 20)
+
+    def test_no_sample_size_keeps_profile_unsampled(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertFalse(result.profile.sampled)
+
+    def test_profile_flow_supports_sampling(self):
+        self.mock_factory.get_connector.return_value.load.return_value = self.make_wide_data(100)
+        result = self.pipeline.profile(self.ctx, self.input_config, sample_size=10)
+        self.assertTrue(result.profile.sampled)
+        self.assertEqual(result.row_count, 100)
+
+    def test_sampled_report_carries_the_banner(self):
+        self.mock_factory.get_connector.return_value.load.return_value = self.make_wide_data(100)
+        result = self.pipeline.run(self.ctx, self.input_config, sample_size=10)
+        with open(result.report_path, encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn("computed on a sample", html)
+
+    def test_sampled_profiling_report_carries_the_banner(self):
+        self.mock_factory.get_connector.return_value.load.return_value = self.make_wide_data(100)
+        result = self.pipeline.profile(self.ctx, self.input_config, sample_size=10)
+        with open(result.report_path, encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn("computed on a sample", html)
+
+
 class TestLoadInputConfig(PipelineTestCase):
     def test_resolves_relative_name_against_input_dir(self):
         config_path = os.path.join(self.tmpdir, "config.json")

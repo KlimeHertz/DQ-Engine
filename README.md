@@ -123,7 +123,7 @@ as `"env:VAR_NAME"` instead (see the sqlite row below and `SECURITY.md`).
 ```
 dq-engine audit CLIENT_NAME [--config-file PATH | -cf PATH]
                              [--project NAME | -p NAME] [--run-id ID]
-                             [--fail-under SCORE]
+                             [--fail-under SCORE] [--sample-size N]
 ```
 
 Runs load → profile → schema/semantic-type/constraint inference → rule
@@ -147,6 +147,12 @@ Context selection: `--run-id` (exact match) takes precedence, then
 `--project` (must match exactly one context), and if neither is given you get
 an interactive numbered prompt — so the command is scriptable without a TTY.
 
+`--sample-size N` computes the profiling statistics on a deterministic
+systematic sample of ~N rows (every k-th row) — useful when exact statistics
+aren't needed on a very large dataset. Validation always runs on the full
+data. Sampled reports carry a banner and mark distinct/unique counts as
+approximate; rates (null %, outlier rate) transfer to the full dataset.
+
 `--fail-under SCORE` turns the audit into a quality gate: when the overall
 score (0–100) is below the gate, the command exits with code 3 *after*
 writing all reports and recording the run — so a scheduler or CI job can
@@ -158,6 +164,7 @@ diagnosis. See [Exit codes](#exit-codes).
 ```
 dq-engine profile CLIENT_NAME [--config-file PATH | -cf PATH]
                                [--project NAME | -p NAME] [--run-id ID]
+                               [--sample-size N]
 ```
 
 Same context/config resolution as `audit`, but only loads and profiles the

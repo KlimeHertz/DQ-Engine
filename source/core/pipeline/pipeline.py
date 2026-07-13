@@ -51,12 +51,15 @@ class AuditPipeline:
         config_path = fileManager.resolveConfigPath(config_file, ctx.inputDir)
         return fileManager.validateJsonFile(config_path)
 
-    def run(self, ctx, input_config: dict) -> AuditResult:
+    def run(self, ctx, input_config: dict, sample_size: int = None) -> AuditResult:
         """
         Runs the full audit pipeline and writes the data quality report into
         the context's output directory.
         @param ctx : The execution context.
         @param input_config : The validated input-data configuration.
+        @param sample_size : When set, profiling statistics are computed on a
+                             deterministic systematic sample of ~this many
+                             rows; validation always runs on the full data.
         @return : An AuditResult with the report path and every intermediate result.
         @raise DQEngineError : Re-raised from any failing stage after the
                                failure is recorded in the run history.
@@ -66,9 +69,7 @@ class AuditPipeline:
         try:
             data = self.__loadData(input_config)
 
-            profile = profilingEngine().profileData(data)
-            # the profile already counted the rows — no extra pass over the data
-            row_count = profile.row_count
+            profile, row_count = self.__profileStage(data, sample_size)
             column_count = len(profile.columns)
 
             # schema and semantic-type inference sample anyway (documented
@@ -142,12 +143,14 @@ class AuditPipeline:
                                  duration_s=time.perf_counter() - started)
             raise
 
-    def profile(self, ctx, input_config: dict) -> ProfileResult:
+    def profile(self, ctx, input_config: dict, sample_size: int = None) -> ProfileResult:
         """
         Runs the profiling-only pipeline and writes the profiling report into
         the context's output directory.
         @param ctx : The execution context.
         @param input_config : The validated input-data configuration.
+        @param sample_size : When set, profiling statistics are computed on a
+                             deterministic systematic sample of ~this many rows.
         @return : A ProfileResult with the report path and the profile.
         @raise DQEngineError : Re-raised from any failing stage after the
                                failure is recorded in the run history.
@@ -156,8 +159,7 @@ class AuditPipeline:
         row_count = column_count = None
         try:
             data = self.__loadData(input_config)
-            profile = profilingEngine().profileData(data)
-            row_count = profile.row_count
+            profile, row_count = self.__profileStage(data, sample_size)
             column_count = len(profile.columns)
 
             dataset_name = self.__datasetName(ctx, input_config)
@@ -195,6 +197,31 @@ class AuditPipeline:
         """
         connector = connectorFactory.get_connector(input_config["type"], input_config)
         return toLazy(connector.load(input_config))
+
+    @staticmethod
+    def __profileStage(lf, sample_size):
+        """
+        private
+        Runs the profiling stage, on a deterministic systematic sample when
+        sample_size is set and the dataset is larger. Returns the profile and
+        the FULL dataset row count (the profile's own row_count counts the
+        rows the statistics describe).
+        """
+        if sample_size is None:
+            profile = profilingEngine().profileData(lf)
+            return profile, profile.row_count
+
+        total_rows = collectStreaming(lf.select(pl.len())).item()
+        if total_rows <= sample_size:
+            profile = profilingEngine().profileData(lf)
+            return profile, profile.row_count
+
+        stride = -(-total_rows // sample_size)          # ceil division
+        profile = profilingEngine().profileData(lf.gather_every(stride))
+        profile.sampled = True
+        profile.sample_size = profile.row_count
+        profile.total_row_count = total_rows
+        return profile, total_rows
 
     @staticmethod
     def __sampleForInference(lf: pl.LazyFrame, row_count: int, sample_size: int = 1000) -> pl.DataFrame:

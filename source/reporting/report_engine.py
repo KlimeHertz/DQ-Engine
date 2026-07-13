@@ -327,7 +327,24 @@ class reportEngine:
             ["Column"] + [('num', label) for _, label in self.PROFILE_STATISTICS],
             rows,
         )
-        return self.__card("Profiling statistics", table, count=len(rows))
+        banner = self.__sampledBanner(profile)
+        return self.__card("Profiling statistics", banner + table, count=len(rows))
+
+    @staticmethod
+    def __sampledBanner(profile) -> str:
+        """
+        private
+        A notice shown when the profiling statistics were computed on a sample
+        (--sample-size): rates transfer to the full dataset, counts do not.
+        """
+        if not getattr(profile, "sampled", False):
+            return ""
+        return (
+            '<p class="muted">Profiling statistics computed on a sample of '
+            f"{profile.sample_size:,} of {profile.total_row_count:,} rows — rates "
+            "(null %, outlier rate) describe the dataset; distinct and unique-row "
+            "counts refer to the sample and are approximate.</p>"
+        )
 
     def __recommendationSection(self, recommendations: recommendationReport) -> str:
         """

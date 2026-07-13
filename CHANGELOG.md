@@ -25,6 +25,9 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- `--sample-size N` on `audit` and `profile`: profiling statistics computed
+  on a deterministic systematic sample (validation always runs on the full
+  data); sampled reports carry a banner and approximate-count caveats.
 - CI: GitHub Actions test matrix (Linux + Windows × Python 3.10–3.13) with a
   coverage floor, `ruff` linting and a scoped strict `mypy` pass over the
   typed contract modules.

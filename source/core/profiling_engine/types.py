@@ -62,7 +62,16 @@ class DatasetProfile:
     """
     Profiling result of a whole dataset: the dataset-level figures plus one
     ColumnProfile per column (insertion-ordered).
+
+    When the profile was computed on a sample (--sample-size), `sampled` is
+    True, `row_count` counts the sampled rows the statistics describe,
+    `sample_size` echoes it, and `total_row_count` carries the full dataset
+    size. Rates (null percentage, outlier rate) transfer to the full dataset;
+    distinct_count and unique_row_count are sample-level and approximate.
     """
     row_count: int
     unique_row_count: float           # rows that are fully unique across all columns
     columns: dict[str, ColumnProfile] = field(default_factory=dict)
+    sampled: bool = False
+    sample_size: "int | None" = None
+    total_row_count: "int | None" = None
