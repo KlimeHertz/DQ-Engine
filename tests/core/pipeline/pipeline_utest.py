@@ -310,6 +310,33 @@ class TestSampledProfiling(PipelineTestCase):
         self.assertIn("computed on a sample", html)
 
 
+class TestValidationBackendSelection(PipelineTestCase):
+    def test_duckdb_backend_runs_rate_rules_end_to_end(self):
+        import pytest
+        pytest.importorskip("duckdb")
+        result = self.pipeline.run(self.ctx, self.input_config, backend="duckdb")
+        self.assertEqual(len(result.validation_results.expression_results), 2)
+
+    def test_duckdb_backend_rejects_unsupported_rules_via_the_guard(self):
+        import pytest
+        import yaml
+
+        from source.helpers.errors import ValidationError
+        pytest.importorskip("duckdb")
+        with open(self.ctx.rulesConfig, "w") as f:
+            yaml.dump({"rules": [
+                {"rule_name": "type_check", "column_id": "age", "expected_type": "int64"},
+            ]}, f)
+        with self.assertRaises(ValidationError) as cm:
+            self.pipeline.run(self.ctx, self.input_config, backend="duckdb")
+        self.assertIn("type_check", str(cm.exception))
+
+    def test_unknown_backend_fails_with_config_error(self):
+        from source.helpers.errors import ValidatorBackendError
+        with self.assertRaises(ValidatorBackendError):
+            self.pipeline.run(self.ctx, self.input_config, backend="spark")
+
+
 class TestLoadInputConfig(PipelineTestCase):
     def test_resolves_relative_name_against_input_dir(self):
         config_path = os.path.join(self.tmpdir, "config.json")

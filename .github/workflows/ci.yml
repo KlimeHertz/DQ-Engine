@@ -21,6 +21,9 @@ jobs:
           cache: pip
       - name: Install
         run: pip install -e ".[dev]"
+      - name: Install DuckDB extra (one cell runs the backend-parity suite)
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: pip install -e ".[duckdb]"
       - name: Test with coverage floor
         run: pytest --cov=source --cov-report=term --cov-fail-under=86
 

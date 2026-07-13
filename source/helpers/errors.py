@@ -258,6 +258,12 @@ class ValidationError(DQEngineError):
     error_msg  = "Failed to validate data"
 
 
+class ValidatorBackendError(DQEngineError):
+    error_code = "E042"
+    error_msg  = "Validation backend unavailable"
+    exit_code  = 2
+
+
 class QualityGateError(DQEngineError):
     """
     The audit itself succeeded but the overall score is below the gate the

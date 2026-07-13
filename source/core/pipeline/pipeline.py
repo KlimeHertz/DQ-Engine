@@ -12,7 +12,7 @@ from source.core.polars_compat import collectStreaming, toLazy
 from source.core.profiling_engine import profilingEngine
 from source.core.recommendation_engine import recommendationEngine
 from source.core.scoring_engine import scoringEngine
-from source.core.validation_engine.backends.polars_validator import polars_validator
+from source.core.validation_engine.backends.factory import validatorFactory
 from source.helpers.errors import DQEngineError, ValidationError
 from source.helpers.filemanager import fileManager
 from source.helpers.metadata_repository import MetadataRepository, fileStatus
@@ -51,7 +51,8 @@ class AuditPipeline:
         config_path = fileManager.resolveConfigPath(config_file, ctx.inputDir)
         return fileManager.validateJsonFile(config_path)
 
-    def run(self, ctx, input_config: dict, sample_size: int = None) -> AuditResult:
+    def run(self, ctx, input_config: dict, sample_size: int = None,
+            backend: str = "polars") -> AuditResult:
         """
         Runs the full audit pipeline and writes the data quality report into
         the context's output directory.
@@ -60,6 +61,7 @@ class AuditPipeline:
         @param sample_size : When set, profiling statistics are computed on a
                              deterministic systematic sample of ~this many
                              rows; validation always runs on the full data.
+        @param backend : The validation backend ("polars" default, "duckdb").
         @return : An AuditResult with the report path and every intermediate result.
         @raise DQEngineError : Re-raised from any failing stage after the
                                failure is recorded in the run history.
@@ -85,7 +87,7 @@ class AuditPipeline:
                 data, inferred_schema, profile=profile, row_count=row_count)
 
             rules = config_manager(ctx).loadRulesConfig()
-            validator = polars_validator(data)
+            validator = validatorFactory.get(backend, data)
             unsupported = [rule.name for rule in rules if not validator.supports(rule)]
             if unsupported:
                 raise ValidationError(f"Rule(s) not supported by the validation backend: {unsupported}")

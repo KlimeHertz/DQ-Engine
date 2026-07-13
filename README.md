@@ -124,6 +124,7 @@ as `"env:VAR_NAME"` instead (see the sqlite row below and `SECURITY.md`).
 dq-engine audit CLIENT_NAME [--config-file PATH | -cf PATH]
                              [--project NAME | -p NAME] [--run-id ID]
                              [--fail-under SCORE] [--sample-size N]
+                             [--backend polars|duckdb]
 ```
 
 Runs load → profile → schema/semantic-type/constraint inference → rule
@@ -152,6 +153,16 @@ systematic sample of ~N rows (every k-th row) — useful when exact statistics
 aren't needed on a very large dataset. Validation always runs on the full
 data. Sampled reports carry a banner and mark distinct/unique counts as
 approximate; rates (null %, outlier rate) transfer to the full dataset.
+
+`--backend duckdb` runs the validation stage on DuckDB (SQL over the loaded
+data) instead of polars — it supports the rate rules only (`not_null`,
+`regex`, `allowed_values`, `range`, `min_length`, `max_length`, `unique`,
+`unique_combination`, `duplicate_rate_below`) and requires the optional
+dependency (`pip install "dq-engine[duckdb]"`). A rules file using anything
+else is rejected up front with a clear message. Note the regex dialect
+differs (DuckDB uses RE2, polars uses Rust's regex crate); the common subset
+behaves identically. Both backends are verified to produce identical rule
+outcomes by the test suite.
 
 `--fail-under SCORE` turns the audit into a quality gate: when the overall
 score (0–100) is below the gate, the command exits with code 3 *after*

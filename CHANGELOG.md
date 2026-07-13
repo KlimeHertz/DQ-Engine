@@ -25,6 +25,11 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- `audit --backend duckdb`: a second validation backend running the rate
+  rules as SQL over the loaded data (optional `duckdb` extra), proving the
+  multi-backend `supports()/validate()` contract with a parity test suite.
+  Warehouse push-down (running the same SQL where the data lives) is the
+  natural next step on this seam.
 - `--sample-size N` on `audit` and `profile`: profiling statistics computed
   on a deterministic systematic sample (validation always runs on the full
   data); sampled reports carry a banner and approximate-count caveats.

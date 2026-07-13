@@ -22,7 +22,10 @@ def audit(client_name: str = typer.Argument(..., help="The name of the project o
                                                 "this gate (0-100). Reports are still written."),
           sample_size: int = typer.Option(None, "--sample-size", min=1,
                                           help="Compute profiling statistics on a sample of ~N rows "
-                                               "(validation always runs on the full data).")):
+                                               "(validation always runs on the full data)."),
+          backend: str = typer.Option("polars", "--backend",
+                                      help="Validation backend: polars (default) or duckdb "
+                                           "(rate rules only; requires the duckdb extra).")):
     """
     the configuration for the input data is provided in the config.json file. The
     configuration file should be placed inside the input folder.
@@ -51,7 +54,7 @@ def audit(client_name: str = typer.Argument(..., help="The name of the project o
 
     pipeline = AuditPipeline()
     input_config = pipeline.loadInputConfig(ctx, config_file)
-    result = pipeline.run(ctx, input_config, sample_size=sample_size)
+    result = pipeline.run(ctx, input_config, sample_size=sample_size, backend=backend)
 
     typer.echo(f"Data quality report written to '{result.report_path}'.")
     typer.echo(f"JSON results written to '{result.json_report_path}'.")
