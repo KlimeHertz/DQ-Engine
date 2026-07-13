@@ -375,3 +375,13 @@ mypy
 Useful environment variable while testing or exploring: set `DQ_ENGINE_DB` to
 a temp path so the metadata database used by `init`/`audit`/`history` doesn't
 touch your real per-user database.
+
+### Releasing
+
+1. Bump `version` in `pyproject.toml` and move the `Unreleased` section of
+   `CHANGELOG.md` under the new version heading (with the date).
+2. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. The `Release` workflow verifies the tag matches the pyproject version,
+   runs the suite, builds the wheel + sdist and publishes a GitHub release
+   with that CHANGELOG section as its notes. (PyPI publishing is a commented
+   one-step addition in `.github/workflows/release.yml`.)
