@@ -310,6 +310,28 @@ class TestSampledProfiling(PipelineTestCase):
         self.assertIn("computed on a sample", html)
 
 
+class TestRunScoreRecording(PipelineTestCase):
+    def test_successful_audit_records_its_score(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.repository.logRunScore.assert_called_once()
+        recorded = self.repository.logRunScore.call_args.args[0]
+        self.assertEqual(recorded["run_id"], "run-1")
+        self.assertEqual(recorded["project_name"], "proj")
+        self.assertAlmostEqual(recorded["overall_score"], result.score.overall_score)
+        self.assertIn("completeness", recorded["dimension_scores"])
+
+    def test_failed_audit_records_no_score(self):
+        self.mock_factory.get_connector.return_value.load.side_effect = CSVReadError("boom")
+        with self.assertRaises(CSVReadError):
+            self.pipeline.run(self.ctx, self.input_config)
+        self.repository.logRunScore.assert_not_called()
+
+    def test_broken_score_recording_never_masks_the_result(self):
+        self.repository.logRunScore.side_effect = RuntimeError("db down")
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertIsNotNone(result.score)
+
+
 class TestValidationBackendSelection(PipelineTestCase):
     def test_duckdb_backend_runs_rate_rules_end_to_end(self):
         import pytest

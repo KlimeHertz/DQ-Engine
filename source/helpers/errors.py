@@ -202,6 +202,16 @@ class ErrorsHistoryError(DQEngineError):
     error_msg  = "Failed to retrieve errors history"
 
 
+class RunScoreLogError(DQEngineError):
+    error_code = "E028"
+    error_msg  = "Failed to record the run score"
+
+
+class ScoreHistoryError(DQEngineError):
+    error_code = "E029"
+    error_msg  = "Failed to retrieve the score history"
+
+
 # ----------------------------------------------------------------------
 # Core engines / config / reporting (E03x)
 # ----------------------------------------------------------------------

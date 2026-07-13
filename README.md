@@ -220,6 +220,13 @@ independent of the current working directory. Override it with the
 `DQ_ENGINE_DB` environment variable (handy for tests or per-environment
 isolation).
 
+**Shared team metadata:** point `DQ_ENGINE_DB` at a PostgreSQL DSN
+(`postgresql://user:pass@host/db`) and install the extra
+(`pip install "dq-engine[postgres]"`) — every analyst and every scheduled
+run then shares one set of contexts, run history and score trends. The
+schema is created lazily on first use, same as SQLite; the repository suite
+runs against a real Postgres in CI.
+
 ### Exit codes
 
 Every command follows one exit-code contract, so schedulers and CI jobs can

@@ -25,6 +25,14 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- Shared team metadata: `DQ_ENGINE_DB` may be a `postgresql://` DSN
+  (optional `postgres` extra) — contexts, run history and score trends are
+  then shared across a team. SQLite stays the default; the schema is
+  created lazily on either backend.
+- Every successful audit records its score (overall, grade, per-dimension)
+  in a new `run_scores` table — the substrate for score trends. Added via
+  `CREATE TABLE IF NOT EXISTS`: existing metadata databases absorb it with
+  no migration step.
 - `rules suggest`: profiles the dataset and writes the recommendation
   engine's suggested rules as a ready-to-load starter `rules.yaml`
   (guaranteed to parse; `range` suggestions carry Tukey-fence bounds).

@@ -1,3 +1,4 @@
+import json
 import os
 import time
 import uuid
@@ -140,6 +141,7 @@ class AuditPipeline:
 
             self.__recordRun(ctx, input_config, fileStatus.SUCCESS,
                              row_count=row_count, column_count=column_count, duration_s=duration_s)
+            self.__recordScore(ctx, dataset_name, score)
             return result
         except DQEngineError as e:
             self.__recordFailure(ctx, input_config, e, row_count=row_count, column_count=column_count,
@@ -344,6 +346,31 @@ class AuditPipeline:
             })
         except Exception as e:
             _logger.warning(f"Failed to record the run in the history database: {e}")
+
+    def __recordScore(self, ctx, dataset_name: str, score) -> None:
+        """
+        private
+        Records the audit's score in run_scores for trend analysis. Same
+        posture as run recording: a broken metadata DB logs a WARNING and
+        never masks the pipeline outcome.
+        """
+        try:
+            self._repository.logRunScore({
+                "id": str(uuid.uuid4()),
+                "run_id": ctx.runId,
+                "client_name": ctx.clientName,
+                "project_name": ctx.projectName,
+                "dataset_name": dataset_name,
+                "overall_score": float(score.overall_score),
+                "grade": score.grade,
+                "dimension_scores": json.dumps({
+                    dimension: ds.score for dimension, ds in score.dimension_scores.items()
+                }),
+                "stage_timings": None,
+                "scored_at": score.scored_at,
+            })
+        except Exception as e:
+            _logger.warning(f"Failed to record the run score in the history database: {e}")
 
     def __recordFailure(self, ctx, input_config: dict, error: DQEngineError,
                         row_count: int = None, column_count: int = None,
