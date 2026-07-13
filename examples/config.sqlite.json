@@ -1,5 +1,5 @@
 {
     "type": "sqlite",
-    "connection_uri": "sqlite://C:/data/sales.db",
+    "connection_uri": "env:DQ_SQLITE_URI",
     "query": "SELECT order_id, customer_email, amount, order_date FROM orders"
 }

@@ -3,6 +3,7 @@ import re
 import polars as pl
 
 from source.bootstrap.connectors.aconnector import abstractConnector
+from source.helpers.credentials import resolveCredential
 from source.helpers.errors import QueryExecutionError
 
 # connectorx cannot parse a bare Windows drive colon ("sqlite://C:/...");
@@ -31,6 +32,9 @@ class SQLiteConnector(abstractConnector):
             raise QueryExecutionError("No SQL query provided in parameters.")
         if not connection_uri:
             raise QueryExecutionError("No connection_uri provided in parameters.")
+        # "env:NAME" references resolve here, at load time, so config.json
+        # never has to hold real credentials
+        connection_uri = resolveCredential(connection_uri)
         try:
             connection_uri = _WINDOWS_DRIVE.sub(lambda m: f"{m.group(1)}{m.group(2)}%3A", connection_uri)
             return pl.read_database_uri(query, connection_uri)

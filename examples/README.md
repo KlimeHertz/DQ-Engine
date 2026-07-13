@@ -13,7 +13,7 @@ The engine reads three configuration sources:
 ```
 dq-engine init --clientname acme --projectname demo ^
     --workingdir C:\dq\demo --inputdir C:\dq\demo\input --outputdir C:\dq\demo\output ^
-    --rulesconfig C:\dq\demo\rules.yaml --environmentconfig C:\dq\demo\env.json --no-encrypt
+    --rulesconfig C:\dq\demo\rules.yaml
 
 dq-engine audit acme --project demo      # data quality report (HTML) in the output dir
 dq-engine profile acme --project demo    # profiling-only report
@@ -60,7 +60,10 @@ Common field:
 ### type: sqlite
 
 - `connection_uri` (required) — e.g. `sqlite:///path/to/database.db`
-  (on Windows: `sqlite://C:/path/to/database.db`).
+  (on Windows: `sqlite://C:/path/to/database.db`), or a credential reference
+  `"env:VAR_NAME"` resolved from the environment at load time — the
+  recommended form, so no connection string sits in the file (this is what
+  `config.sqlite.json` demonstrates).
 - `query` (required) — the SELECT that produces the dataset to audit.
 
 Legacy aliases `delimiter` (→ `separator`) and `has_header` (→ `hasheader`)

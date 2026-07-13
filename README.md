@@ -39,7 +39,7 @@ pip install -e .
 ```
 
 This installs the pinned runtime dependencies (`polars`, `typer`, `openpyxl`,
-`PyYAML`, `cryptography`, `connectorx`, `pyarrow`, `fastexcel`) and registers
+`PyYAML`, `connectorx`, `pyarrow`, `fastexcel`) and registers
 the `dq-engine` console script. For development, also install the test
 dependencies:
 
@@ -68,8 +68,7 @@ working/input/output directories.
 dq-engine init ^
     --clientname acme --projectname demo ^
     --workingdir C:\dq\demo --inputdir C:\dq\demo\input --outputdir C:\dq\demo\output ^
-    --rulesconfig C:\dq\demo\rules.yaml --environmentconfig C:\dq\demo\env.json ^
-    --no-encrypt
+    --rulesconfig C:\dq\demo\rules.yaml
 ```
 
 **2. Describe your data.** Put a `config.json` in the input directory (see
@@ -107,20 +106,17 @@ kept in sync with the engine by the test suite.
 ```
 dq-engine init --clientname NAME --projectname NAME
                 --workingdir PATH --inputdir PATH --outputdir PATH
-                --rulesconfig PATH --environmentconfig PATH
-                [--encrypt | --no-encrypt] [--password TEXT]
+                --rulesconfig PATH
 ```
 
 - Creates the working, input and output directories (if missing).
 - Verifies `--rulesconfig` parses as YAML.
 - Registers the context in the metadata database.
-- `--environmentconfig` is always required; pass `--encrypt` with `--password`
-  to have it encrypted (Fernet, PBKDF2-derived key, random per-file salt) and
-  moved into the input directory as `environment_config.enc`. With
-  `--no-encrypt` (the default) the file path is only validated up front —
-  nothing currently reads the environment config back.
 - Every project name can be reused under the same client: `audit`/`profile`
   select which context to use by `--project` or `--run-id`.
+
+Credentials never belong in project files: reference them from `config.json`
+as `"env:VAR_NAME"` instead (see the sqlite row below and `SECURITY.md`).
 
 ### `audit CLIENT_NAME` — run the full pipeline
 
@@ -219,6 +215,12 @@ One JSON object, `type` plus the fields for that type:
 For `sqlite`, `connection_uri` is a `sqlite://` URI, e.g.
 `sqlite://C:/data/sales.db` on Windows; `query` is the `SELECT` that produces
 the dataset to audit.
+
+Any `connection_uri` may be a **credential reference** of the form
+`"env:VAR_NAME"`: the value is read from that environment variable when the
+data is loaded, so real connection strings never sit in `config.json`. A
+missing variable fails immediately with `E027` (exit code 2), naming the
+variable and never echoing any value.
 
 The legacy field names `delimiter` and `has_header` are still accepted and
 silently remapped to `separator`/`hasheader`. Config problems (missing file,

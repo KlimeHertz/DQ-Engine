@@ -12,7 +12,7 @@ class DQEngineError(Exception):
     Base exception for every DQ Engine failure.
 
     Error codes follow the pattern E{domain}{index}:
-      E00x — Context / secrets
+      E00x — Context / credentials
       E01x — Connectors / filesystem
       E02x — Persistence / history
       E03x — Core engines / config / reporting
@@ -82,14 +82,10 @@ class OutputDirCreationError(DQEngineError):
     error_msg  = "Failed to create output directory"
 
 
-class KeyGenerationError(DQEngineError):
-    error_code = "E005"
-    error_msg  = "Failed to generate key from password"
-
-
-class EncryptionError(DQEngineError):
-    error_code = "E006"
-    error_msg  = "Failed to encrypt or decrypt file"
+class CredentialResolutionError(DQEngineError):
+    error_code = "E027"
+    error_msg  = "Failed to resolve credential reference"
+    exit_code  = 2
 
 
 # ----------------------------------------------------------------------

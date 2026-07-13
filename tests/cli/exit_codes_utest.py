@@ -47,8 +47,6 @@ class ExitCodeTestCase(unittest.TestCase):
             "--inputdir", self.input_dir,
             "--outputdir", self.output_dir,
             "--rulesconfig", self.rules_file,
-            "--environmentconfig", os.path.join(self.tmpdir, "env.json"),
-            "--no-encrypt",
         ])
         assert result.exit_code == 0, result.output
 
