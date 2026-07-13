@@ -205,12 +205,19 @@ review, then point `--rulesconfig` at the file.
 
 ```
 dq-engine history --clientname NAME --historytype PROCESSED_FILE|ERROR
+dq-engine history --clientname NAME --trend [--project NAME]
 ```
 
 `PROCESSED_FILE` lists every `audit`/`profile` run (file, status, error code,
 row/column counts, duration), grouped by run id. `ERROR` lists the errors
 recorded for failed runs. Every `audit`/`profile` invocation — success or
 failure — is recorded automatically; there is nothing extra to enable.
+
+`--trend` shows the score evolution per project instead: one line per
+successful audit (timestamp, run id, score, grade) with the delta against
+the previous audit. The audit report itself also shows a "vs previous run"
+comparison (overall and per-dimension deltas), and the JSON results carry
+`previous_run_id`/`previous_overall_score`/`score_delta`.
 
 ### Metadata database location
 

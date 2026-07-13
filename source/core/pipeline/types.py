@@ -30,6 +30,11 @@ class AuditResult:
     constraints: dict[str, list[Any]] = field(default_factory=dict)
     # path of the machine-readable JSON results file, set after serialization
     json_report_path: str | None = None
+    # "vs previous run" comparison, present when the project has an earlier
+    # successfully scored run
+    previous_run_id: str | None = None
+    previous_overall_score: float | None = None
+    score_delta: float | None = None
 
 
 @dataclass

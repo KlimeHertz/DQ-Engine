@@ -108,6 +108,7 @@ class AuditPipeline:
             )
 
             dataset_name = self.__datasetName(ctx, input_config)
+            previous = self.__previousScore(ctx)
             report_path = reportEngine().saveReport(
                 os.path.join(ctx.outputDir, f"data_quality_report_{ctx.runId}.html"),
                 score=score,
@@ -115,6 +116,7 @@ class AuditPipeline:
                 profile=profile,
                 inferred_schema=inferred_schema,
                 dataset_name=dataset_name,
+                previous=previous,
             )
 
             duration_s = time.perf_counter() - started
@@ -131,6 +133,9 @@ class AuditPipeline:
                 column_count=column_count,
                 duration_s=duration_s,
                 constraints=constraints,
+                previous_run_id=previous["run_id"] if previous else None,
+                previous_overall_score=previous["overall_score"] if previous else None,
+                score_delta=(score.overall_score - previous["overall_score"]) if previous else None,
             )
             # machine-readable counterpart of the HTML report; written before
             # the run is recorded so a serialization failure counts as FAILURE
@@ -346,6 +351,19 @@ class AuditPipeline:
             })
         except Exception as e:
             _logger.warning(f"Failed to record the run in the history database: {e}")
+
+    def __previousScore(self, ctx) -> dict:
+        """
+        private
+        Fetches the project's most recent recorded score for the "vs previous
+        run" comparison. Trend lookups are a nicety: a broken metadata DB
+        logs a WARNING and the audit renders without the comparison.
+        """
+        try:
+            return self._repository.getPreviousScore(ctx.clientName, ctx.projectName, ctx.runId)
+        except Exception as e:
+            _logger.warning(f"Failed to look up the previous score: {e}")
+            return None
 
     def __recordScore(self, ctx, dataset_name: str, score) -> None:
         """

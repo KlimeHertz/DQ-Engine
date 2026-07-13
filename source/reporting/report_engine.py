@@ -73,7 +73,8 @@ class reportEngine:
                        recommendations: recommendationReport | None = None,
                        profile: dict | None = None,
                        inferred_schema: dict | None = None,
-                       dataset_name: str | None = None) -> str:
+                       dataset_name: str | None = None,
+                       previous: dict | None = None) -> str:
         """
         Generates the HTML data quality report from the provided engine results.
         @param score : The dataQualityScore returned by scoringEngine.compileScore() (optional).
@@ -93,7 +94,7 @@ class reportEngine:
 
             sections = []
             if score is not None:
-                sections.append(self.__overviewSection(score))
+                sections.append(self.__overviewSection(score, previous))
                 sections.append(self.__dimensionSection(score))
                 sections.append(self.__ruleSection(score))
             if score is not None or inferred_schema is not None:
@@ -128,7 +129,8 @@ class reportEngine:
                    recommendations: recommendationReport | None = None,
                    profile: dict | None = None,
                    inferred_schema: dict | None = None,
-                   dataset_name: str | None = None) -> str:
+                   dataset_name: str | None = None,
+                   previous: dict | None = None) -> str:
         """
         Generates the HTML data quality report and writes it to a file.
         @param output_path : The path of the .html file to write.
@@ -148,6 +150,7 @@ class reportEngine:
                 profile=profile,
                 inferred_schema=inferred_schema,
                 dataset_name=dataset_name,
+                previous=previous,
             )
 
             directory = os.path.dirname(os.path.abspath(output_path))
@@ -164,11 +167,14 @@ class reportEngine:
     # Sections
     # ------------------------------------------------------------------
 
-    def __overviewSection(self, score: dataQualityScore) -> str:
+    def __overviewSection(self, score: dataQualityScore, previous: dict | None = None) -> str:
         """
-        Builds the overview section: the overall score with its grade and one
-        stat tile per engine-level score.
+        Builds the overview section: the overall score with its grade, the
+        "vs previous run" comparison when available, and one stat tile per
+        engine-level score.
         @param score : The compiled data quality score.
+        @param previous : The previous run's score row (run_id, overall_score,
+                          grade, dimension_scores JSON), or None on first runs.
         @return : The section HTML.
         """
         grade_level = self.GRADE_LEVELS.get(score.grade, "critical")
@@ -181,6 +187,7 @@ class reportEngine:
             "</div>"
             f'<div class="hero-sub">{len(score.failed_rules)} failed rules · '
             f'{len(score.rule_scores)} rules evaluated</div>'
+            f"{self.__previousRunStrip(score, previous)}"
             "</div>"
         )
 
@@ -322,6 +329,45 @@ class reportEngine:
             rows,
         )
         return self.__card("Column quality", table, count=len(rows))
+
+    def __previousRunStrip(self, score: dataQualityScore, previous: dict | None) -> str:
+        """
+        private
+        The "vs previous run" line: overall delta plus per-dimension deltas
+        (parsed from the stored dimension_scores JSON). Empty on first runs.
+        """
+        if not previous:
+            return ""
+        import json as _json
+
+        delta = score.overall_score - float(previous["overall_score"])
+        parts = [
+            f"vs previous run {escape(str(previous['run_id']))[:8]}: "
+            f"{self.__fmt(previous['overall_score'])} ({escape(str(previous.get('grade', '—')))}) "
+            f"→ {self.__delta(delta)}"
+        ]
+        try:
+            previous_dimensions = _json.loads(previous.get("dimension_scores") or "{}")
+        except (TypeError, ValueError):
+            previous_dimensions = {}
+        dimension_deltas = []
+        for dimension, dimension_score in score.dimension_scores.items():
+            if dimension in previous_dimensions:
+                dimension_deltas.append(
+                    f"{escape(dimension)} {self.__delta(dimension_score.score - previous_dimensions[dimension])}"
+                )
+        if dimension_deltas:
+            parts.append(" · ".join(dimension_deltas))
+        return '<div class="hero-sub">' + " — ".join(parts) + "</div>"
+
+    def __delta(self, delta: float) -> str:
+        """
+        private
+        Formats a signed score delta with its status color.
+        """
+        level = "good" if delta >= 0 else "critical"
+        sign = "+" if delta >= 0 else "−"
+        return f'<span class="badge b-{level}">{sign}{self.__fmt(abs(delta))}</span>'
 
     def __profileSection(self, profile) -> str:
         """

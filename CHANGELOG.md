@@ -25,6 +25,10 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- Score trends: `history --trend [--project NAME]` shows the per-project
+  score evolution with deltas; audit reports gain a "vs previous run"
+  comparison strip (overall + per-dimension) and the JSON results carry
+  `previous_run_id`/`previous_overall_score`/`score_delta`.
 - Shared team metadata: `DQ_ENGINE_DB` may be a `postgresql://` DSN
   (optional `postgres` extra) — contexts, run history and score trends are
   then shared across a team. SQLite stays the default; the schema is
