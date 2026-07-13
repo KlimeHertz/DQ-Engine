@@ -1,0 +1,9 @@
+{
+    "rows": 10000000,
+    "note": "Baseline for run_benchmarks.py --check (limit = seconds * 1.5). Captured pre-lazy-migration (eager connectors + eager profiling) on a 4-core/16GB Linux box, git 879fa3d. If the scheduled check flaps on CI runner variance, regenerate on the runner class that executes it. peak_mb is informational: the memory story is tracked in results.ndjson, not gated.",
+    "scenarios": {
+        "full_audit_csv": {"seconds": 17.391, "peak_mb": 2802.4},
+        "profile_only": {"seconds": 4.159, "peak_mb": 3265.0},
+        "validate_only": {"seconds": 4.367, "peak_mb": 1787.5}
+    }
+}

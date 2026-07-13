@@ -1,3 +1,6 @@
 *.pyc
 /.venv
 /.claude
+# benchmark artifacts (baseline.json IS committed)
+benchmarks/data/
+benchmarks/results.ndjson
