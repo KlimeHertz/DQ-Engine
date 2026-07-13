@@ -28,6 +28,10 @@ results, and prioritized fix recommendations.
 - [Architecture](#architecture)
 - [Development](#development)
 
+Operating it unattended? See the [operations runbook](docs/RUNBOOK.md) and
+the [notification patterns](docs/notifications.md); the security posture is
+in [SECURITY.md](SECURITY.md).
+
 ## Installation
 
 Requires Python ≥ 3.10.
@@ -266,7 +270,10 @@ react without parsing output:
 
 Codes 1 and 2 separate "the tool broke" from "the invocation is fixable by
 the user"; code 3 means the audit itself worked and the *data* is the
-problem — reports and history are written as usual.
+problem — reports and history are written as usual. The
+[runbook](docs/RUNBOOK.md) maps each code to an operator action, and
+[notifications.md](docs/notifications.md) shows complete webhook wrappers
+keyed on them.
 
 ## Configuring input data (`config.json`)
 

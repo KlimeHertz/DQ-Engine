@@ -25,6 +25,11 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- Operations documentation: `docs/RUNBOOK.md` (exit-code actions, file/DB
+  locations, slow-run diagnosis via stage timings, retention, upgrades,
+  scheduling) and `docs/notifications.md` (complete bash + PowerShell
+  webhook wrappers composing the gate, exit codes, JSON results and rule
+  severities — no engine code needed).
 - Per-stage timing: every audit records wall seconds per pipeline stage
   (load/profile/infer/validate/score/recommend/report/serialize) — in the
   JSON results, in `run_scores.stage_timings`, and as one INFO line per
