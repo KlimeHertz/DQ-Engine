@@ -13,10 +13,15 @@ def eval_rule(data: pl.DataFrame, result: RuleResult) -> dict:
 
 
 class TestInit(unittest.TestCase):
-    def test_stores_data(self):
+    def test_normalizes_input_to_a_lazyframe(self):
         df = pl.DataFrame({"a": [1, 2, 3]})
         validator = polars_validator(df)
-        self.assertIs(validator.data, df)
+        self.assertIsInstance(validator.lf, pl.LazyFrame)
+
+    def test_accepts_a_lazyframe(self):
+        lf = pl.DataFrame({"a": [1, 2, 3]}).lazy()
+        validator = polars_validator(lf)
+        self.assertIs(validator.lf, lf)
 
     def test_columns_list(self):
         df = pl.DataFrame({"a": [1], "b": [2]})
@@ -396,6 +401,53 @@ class TestColumnAttribution(unittest.TestCase):
         rules = [{"rule_name": "schema_required_cols", "column_ids": ["a", "b"]}]
         result = self.validator.validate(parseRules(rules))
         self.assertEqual(result.scalar_results[0].column_id, "a,b")
+
+
+class TestLazyEagerParity(unittest.TestCase):
+    """
+    The lazy/streaming migration must not change a single outcome: validating
+    a DataFrame and validating its LazyFrame produce identical results across
+    every rate-rule type and the scalar rules.
+    """
+
+    RULES = [
+        {"rule_name": "not_null", "column_id": "age", "threshold": 0.5},
+        {"rule_name": "regex", "column_id": "email",
+         "regex_pattern": r"^[^@]+@[^@]+$", "threshold": 0.5},
+        {"rule_name": "allowed_values", "column_id": "status",
+         "allowed_values": ["a", "b"], "threshold": 0.5},
+        {"rule_name": "range", "column_id": "age", "min_value": 0, "max_value": 99,
+         "threshold": 0.5},
+        {"rule_name": "min_length", "column_id": "email", "min_length": 3, "threshold": 0.5},
+        {"rule_name": "max_length", "column_id": "email", "max_length": 50, "threshold": 0.5},
+        {"rule_name": "unique", "column_id": "age", "threshold": 0.5},
+        {"rule_name": "unique_combination", "column_ids": ["age", "status"], "threshold": 0.5},
+        {"rule_name": "duplicate_rate_below", "column_id": "status", "threshold": 0.5},
+        {"rule_name": "type_castable", "column_id": "age_str", "data_type": "int64",
+         "threshold": 0.5},
+        {"rule_name": "parseable_date", "column_id": "when", "date_format": "%Y-%m-%d",
+         "threshold": 0.5},
+        {"rule_name": "schema_required_cols", "column_ids": ["age", "email"]},
+        {"rule_name": "type_check", "column_id": "age", "expected_type": "int64"},
+        {"rule_name": "column_not_in_schema", "column_id": "ghost"},
+        {"rule_name": "column_order_check", "column_id": "age", "expected_order": 0},
+    ]
+
+    def make_data(self):
+        return pl.DataFrame({
+            "age": [25, 30, None, 30, 45],
+            "email": ["a@x.io", "bad", None, "c@y.io", "d@z.io"],
+            "status": ["a", "b", "zz", "a", "b"],
+            "age_str": ["25", "x", "31", "7", "9"],
+            "when": ["2025-01-01", "nope", "2025-03-05", None, "2025-12-31"],
+        })
+
+    def test_identical_outcomes_for_dataframe_and_lazyframe(self):
+        rules = parseRules(self.RULES)
+        eager = polars_validator(self.make_data()).validate(rules)
+        lazy = polars_validator(self.make_data().lazy()).validate(rules)
+        self.assertEqual(eager.expression_results, lazy.expression_results)
+        self.assertEqual(eager.scalar_results, lazy.scalar_results)
 
 
 if __name__ == "__main__":

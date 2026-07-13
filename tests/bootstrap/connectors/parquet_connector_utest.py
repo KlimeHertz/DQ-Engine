@@ -23,8 +23,11 @@ class TestParquetLoader(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
+    def test_load_returns_a_lazyframe(self):
+        self.assertIsInstance(ParquetLoader(self.path).load({}), pl.LazyFrame)
+
     def test_round_trip(self):
-        loaded = ParquetLoader(self.path).load({})
+        loaded = ParquetLoader(self.path).load({}).collect()
         self.assertTrue(loaded.equals(make_data()))
 
     def test_missing_file_raises_parquet_read_error(self):
@@ -36,7 +39,7 @@ class TestParquetLoader(unittest.TestCase):
     def test_factory_dispatches_parquet(self):
         connector = connectorFactory.get_connector("parquet", {"file_path": self.path})
         self.assertIsInstance(connector, ParquetLoader)
-        self.assertEqual(connector.load({}).height, 3)
+        self.assertEqual(connector.load({}).collect().height, 3)
 
     def test_factory_dispatch_is_case_insensitive(self):
         connector = connectorFactory.get_connector("Parquet", {"file_path": self.path})

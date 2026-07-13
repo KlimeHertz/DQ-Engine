@@ -53,7 +53,7 @@ class TestSqliteConnectorResolvesEnvReferences(unittest.TestCase):
             with patch.dict(os.environ, {"DQ_TEST_SQLITE": uri}):
                 loaded = SQLiteConnector().load(
                     {"query": "SELECT a FROM t ORDER BY a", "connection_uri": "env:DQ_TEST_SQLITE"})
-            self.assertEqual(loaded["a"].to_list(), [1, 2])
+            self.assertEqual(loaded.collect()["a"].to_list(), [1, 2])
 
     def test_missing_variable_fails_loudly(self):
         from source.bootstrap.connectors.sqlite_connector import SQLiteConnector

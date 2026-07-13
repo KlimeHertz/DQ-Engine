@@ -1,9 +1,9 @@
 {
     "rows": 10000000,
-    "note": "Baseline for run_benchmarks.py --check (limit = seconds * 1.5). Captured pre-lazy-migration (eager connectors + eager profiling) on a 4-core/16GB Linux box, git 879fa3d. If the scheduled check flaps on CI runner variance, regenerate on the runner class that executes it. peak_mb is informational: the memory story is tracked in results.ndjson, not gated.",
+    "note": "Baseline for run_benchmarks.py --check (limit = seconds * 1.5), captured post-lazy/streaming-migration on a 4-core/16GB Linux box. The pre-migration eager numbers, for the before/after story: full_audit 17.4s/2802MB, profile 4.2s/3265MB, validate 4.4s/1788MB - eager was faster on this in-RAM-sized dataset (one CSV parse reused by every stage; lazy re-scans per stage) but held the whole dataset in memory; streaming's residual peak is the exact-statistics floor (n_unique hash tables, exact quantiles), so memory now scales with distinct-value sets and numeric columns, not dataset size, and --sample-size (profiling) bounds it further. If the scheduled check flaps on CI runner variance, regenerate on the runner class that executes it. peak_mb is informational: the memory story is tracked in results.ndjson, not gated.",
     "scenarios": {
-        "full_audit_csv": {"seconds": 17.391, "peak_mb": 2802.4},
-        "profile_only": {"seconds": 4.159, "peak_mb": 3265.0},
-        "validate_only": {"seconds": 4.367, "peak_mb": 1787.5}
+        "full_audit_csv": {"seconds": 27.811, "peak_mb": 2302.5},
+        "profile_only": {"seconds": 6.869, "peak_mb": 2280.7},
+        "validate_only": {"seconds": 11.028, "peak_mb": 1687.5}
     }
 }

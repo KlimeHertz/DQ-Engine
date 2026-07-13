@@ -25,8 +25,11 @@ class TestNDJSONLoader(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
+    def test_load_returns_a_lazyframe(self):
+        self.assertIsInstance(NDJSONLoader(self.path).load({}), pl.LazyFrame)
+
     def test_round_trip(self):
-        loaded = NDJSONLoader(self.path).load({})
+        loaded = NDJSONLoader(self.path).load({}).collect()
         self.assertTrue(loaded.equals(make_data()))
 
     def test_missing_file_raises_ndjson_read_error(self):

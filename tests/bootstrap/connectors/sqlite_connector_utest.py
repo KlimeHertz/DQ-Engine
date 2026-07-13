@@ -4,6 +4,8 @@ import sqlite3
 import tempfile
 import unittest
 
+import polars as pl
+
 from source.bootstrap.connectors.sqlite_connector import SQLiteConnector
 from source.helpers.errors import QueryExecutionError
 
@@ -44,11 +46,13 @@ class TestSQLiteConnectorLoad(unittest.TestCase):
         with self.assertRaises(QueryExecutionError):
             SQLiteConnector().load({"query": "SELECT * FROM people"})
 
-    def test_loads_dataframe_from_database(self):
-        df = SQLiteConnector().load({
+    def test_loads_lazyframe_from_database(self):
+        lf = SQLiteConnector().load({
             "connection_uri": uri_for(self.db_path),
             "query": "SELECT * FROM people ORDER BY id",
         })
+        self.assertIsInstance(lf, pl.LazyFrame)
+        df = lf.collect()
         self.assertEqual(df.shape, (2, 2))
         self.assertEqual(df["name"].to_list(), ["ada", "grace"])
 
@@ -58,14 +62,14 @@ class TestSQLiteConnectorLoad(unittest.TestCase):
         df = SQLiteConnector().load({
             "connection_uri": uri_for(self.db_path),
             "query": "SELECT count(*) AS n FROM people",
-        })
+        }).collect()
         self.assertEqual(df["n"].to_list(), [2])
 
     def test_query_selects_subset(self):
         df = SQLiteConnector().load({
             "connection_uri": uri_for(self.db_path),
             "query": "SELECT name FROM people WHERE id = 2",
-        })
+        }).collect()
         self.assertEqual(df["name"].to_list(), ["grace"])
 
     def test_invalid_query_raises(self):

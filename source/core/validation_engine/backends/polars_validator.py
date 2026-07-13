@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 import polars as pl
 
+from source.core.polars_compat import collectStreaming, toLazy
 from source.core.validation_engine.backends.avalidator import AValidator
 from source.core.validation_engine.rules import RULE_SPECS, Rule, columnIdOf
 from source.core.validation_engine.types import RuleOutcome, ScalarOutcome, ValidationResults
@@ -61,10 +62,15 @@ class polars_validator(AValidator):
     the results of the validation rules are returned as a dictionary containing both
     expression-based results and scalar results.
     """
-    def __init__(self, data: pl.DataFrame):
-        self.data = data
-        ldf = data.lazy()
-        self.dataSchema = ldf.collect_schema()
+    def __init__(self, data):
+        """
+        @param data : The dataset to validate — a DataFrame or a LazyFrame
+                      (connectors return LazyFrames; rate rules evaluate in
+                      one streaming pass so the data never has to fit in
+                      memory).
+        """
+        self.lf = toLazy(data)
+        self.dataSchema = self.lf.collect_schema()
         self.columns = self.dataSchema.names()
 
     def applyRateRule(self, rule_name: str, valid_expr: pl.Expr, threshold: float, column_id: str = None):
@@ -115,7 +121,9 @@ class polars_validator(AValidator):
         evaluated = []
         if expr_results:
             exprs = [r.resultExpr.alias(f"rule_{i}") for i, r in enumerate(expr_results)]
-            row = self.data.select(exprs).row(0, named=True)
+            # every rate rule is a pure aggregation, so all of them evaluate
+            # in one streaming pass over the data
+            row = collectStreaming(self.lf.select(exprs)).row(0, named=True)
             for i in range(len(expr_results)):
                 outcome = row[f"rule_{i}"]
                 evaluated.append(RuleOutcome(
@@ -198,7 +206,9 @@ class polars_validator(AValidator):
         raise NotImplementedError("Rule 'cross_table_consistency' is not implemented yet.")
 
     def dataFreshness(self, column_id, threshold):
-        latest_timestamp = self.data[column_id].cast(pl.Datetime, strict=False).max()
+        latest_timestamp = collectStreaming(
+            self.lf.select(pl.col(column_id).cast(pl.Datetime, strict=False).max())
+        ).item()
         if latest_timestamp is None:
             return False
         current_timestamp = datetime.datetime.now()
@@ -209,4 +219,6 @@ class polars_validator(AValidator):
         raise NotImplementedError("Rule 'data_latency' is not implemented yet.")
 
     def customRule(self, rule_function, params):
-        return rule_function(self.data, **params)
+        # custom rules are programmatic-only and receive an eager DataFrame,
+        # the contract they were written against
+        return rule_function(collectStreaming(self.lf), **params)

@@ -6,6 +6,24 @@ All notable changes to DQ Engine are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Lazy/streaming execution.** Connectors now return polars LazyFrames
+  (CSV/Parquet/NDJSON as true scans; Excel and SQLite wrap an eager load —
+  documented limitation), profiling runs as one streaming aggregation pass,
+  and all rate rules evaluate in one streaming pass. Peak memory now scales
+  with distinct-value sets and numeric columns instead of dataset size
+  (10M-row CSV benchmark: whole-dataset materialization eliminated;
+  remaining peak is the exact-statistics floor — see
+  `benchmarks/baseline.json`). Wall time on datasets that fit in RAM is
+  moderately higher because each stage re-scans the source. **Breaking
+  (programmatic API):** `abstractConnector.load()` returns `pl.LazyFrame`;
+  `profilingEngine.profileData` and `polars_validator` accept DataFrame or
+  LazyFrame. Profile statistic types are normalized (counts are numeric for
+  every column dtype — `describe()` used to report strings for String/Date
+  columns; temporal/string columns report min/max only). `unique_row_count`
+  is computed over 64-bit row hashes (collision probability ~n²/2⁶⁵ —
+  negligible for a profile statistic).
+
 ### Added
 - CI: GitHub Actions test matrix (Linux + Windows × Python 3.10–3.13) with a
   coverage floor, `ruff` linting and a scoped strict `mypy` pass over the

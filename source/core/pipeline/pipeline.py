@@ -8,6 +8,7 @@ from source.bootstrap.config.config_manager import config_manager
 from source.bootstrap.connectors.conn_factory import connectorFactory
 from source.core.inference_engine import InferenceEngine
 from source.core.pipeline.types import AuditResult, ProfileResult
+from source.core.polars_compat import collectStreaming, toLazy
 from source.core.profiling_engine import profilingEngine
 from source.core.recommendation_engine import recommendationEngine
 from source.core.scoring_engine import scoringEngine
@@ -61,18 +62,26 @@ class AuditPipeline:
                                failure is recorded in the run history.
         """
         started = time.perf_counter()
-        data = None
+        row_count = column_count = None
         try:
             data = self.__loadData(input_config)
 
             profile = profilingEngine().profileData(data)
+            # the profile already counted the rows — no extra pass over the data
+            row_count = profile.row_count
+            column_count = len(profile.columns)
 
-            inference_engine = InferenceEngine(data)
-            inferred_schema = inference_engine.inferSchema(data)
-            inferred_schema = inference_engine.inferSemanticTypes(data, inferred_schema)
-            # constraint inference reuses the profile computed above (no
-            # re-profiling) and extends it with per-column statistics
-            profile, constraints = inference_engine.inferConstraints(data, inferred_schema, profile=profile)
+            # schema and semantic-type inference sample anyway (documented
+            # 1000 rows), so they work on an eager systematic sample instead
+            # of forcing the full dataset into memory
+            sample = self.__sampleForInference(data, row_count)
+            inference_engine = InferenceEngine(sample)
+            inferred_schema = inference_engine.inferSchema(sample)
+            inferred_schema = inference_engine.inferSemanticTypes(sample, inferred_schema)
+            # constraint inference streams over the full dataset, reusing the
+            # profile computed above (no re-profiling)
+            profile, constraints = inference_engine.inferConstraints(
+                data, inferred_schema, profile=profile, row_count=row_count)
 
             rules = config_manager(ctx).loadRulesConfig()
             validator = polars_validator(data)
@@ -113,8 +122,8 @@ class AuditPipeline:
                 profile=profile,
                 inferred_schema=inferred_schema,
                 validation_results=validation_results,
-                row_count=data.height,
-                column_count=data.width,
+                row_count=row_count,
+                column_count=column_count,
                 duration_s=duration_s,
                 constraints=constraints,
             )
@@ -125,10 +134,11 @@ class AuditPipeline:
                 result,
             )
 
-            self.__recordRun(ctx, input_config, fileStatus.SUCCESS, data=data, duration_s=duration_s)
+            self.__recordRun(ctx, input_config, fileStatus.SUCCESS,
+                             row_count=row_count, column_count=column_count, duration_s=duration_s)
             return result
         except DQEngineError as e:
-            self.__recordFailure(ctx, input_config, e, data=data,
+            self.__recordFailure(ctx, input_config, e, row_count=row_count, column_count=column_count,
                                  duration_s=time.perf_counter() - started)
             raise
 
@@ -143,10 +153,12 @@ class AuditPipeline:
                                failure is recorded in the run history.
         """
         started = time.perf_counter()
-        data = None
+        row_count = column_count = None
         try:
             data = self.__loadData(input_config)
             profile = profilingEngine().profileData(data)
+            row_count = profile.row_count
+            column_count = len(profile.columns)
 
             dataset_name = self.__datasetName(ctx, input_config)
             report_path = profilingReportEngine().saveReport(
@@ -156,31 +168,43 @@ class AuditPipeline:
             )
 
             duration_s = time.perf_counter() - started
-            self.__recordRun(ctx, input_config, fileStatus.SUCCESS, data=data, duration_s=duration_s)
+            self.__recordRun(ctx, input_config, fileStatus.SUCCESS,
+                             row_count=row_count, column_count=column_count, duration_s=duration_s)
 
             return ProfileResult(
                 run_id=ctx.runId,
                 dataset_name=dataset_name,
                 report_path=report_path,
                 profile=profile,
-                row_count=data.height,
-                column_count=data.width,
+                row_count=row_count,
+                column_count=column_count,
                 duration_s=duration_s,
             )
         except DQEngineError as e:
-            self.__recordFailure(ctx, input_config, e, data=data,
+            self.__recordFailure(ctx, input_config, e, row_count=row_count, column_count=column_count,
                                  duration_s=time.perf_counter() - started)
             raise
 
     # ------------------------------------------------------------------ private
 
-    def __loadData(self, input_config: dict) -> pl.DataFrame:
+    def __loadData(self, input_config: dict) -> pl.LazyFrame:
         """
         private
-        Loads the input data through the connector factory.
+        Loads the input data through the connector factory as a LazyFrame
+        (eager frames from stubbed/legacy connectors are normalized).
         """
         connector = connectorFactory.get_connector(input_config["type"], input_config)
-        return connector.load(input_config)
+        return toLazy(connector.load(input_config))
+
+    @staticmethod
+    def __sampleForInference(lf: pl.LazyFrame, row_count: int, sample_size: int = 1000) -> pl.DataFrame:
+        """
+        private
+        Collects a deterministic systematic sample (every k-th row) for the
+        inference stages, which are documented to work on ~1000 sampled rows.
+        """
+        stride = max(row_count // sample_size, 1) if row_count else 1
+        return collectStreaming(lf.gather_every(stride).limit(sample_size))
 
     @staticmethod
     def __datasetName(ctx, input_config: dict) -> str:
@@ -191,7 +215,8 @@ class AuditPipeline:
         """
         return os.path.basename(input_config.get("file_path") or "") or ctx.projectName
 
-    def __recordRun(self, ctx, input_config: dict, status: fileStatus, data=None,
+    def __recordRun(self, ctx, input_config: dict, status: fileStatus,
+                    row_count: int = None, column_count: int = None,
                     duration_s: float = None, error: DQEngineError = None) -> None:
         """
         private
@@ -214,15 +239,16 @@ class AuditPipeline:
                 "status": status.value,
                 "error_code": error.error_code if error is not None else None,
                 "error_msg": str(error) if error is not None else None,
-                "rowCount": data.height if data is not None else None,
-                "columnCount": data.width if data is not None else None,
+                "rowCount": row_count,
+                "columnCount": column_count,
                 "execution_time_s": duration_s,
             })
         except Exception as e:
             _logger.warning(f"Failed to record the run in the history database: {e}")
 
     def __recordFailure(self, ctx, input_config: dict, error: DQEngineError,
-                        data=None, duration_s: float = None) -> None:
+                        row_count: int = None, column_count: int = None,
+                        duration_s: float = None) -> None:
         """
         private
         Records a failed run: one row in the errors table and one FAILURE row
@@ -239,5 +265,6 @@ class AuditPipeline:
             })
         except Exception as e:
             _logger.warning(f"Failed to record the error in the history database: {e}")
-        self.__recordRun(ctx, input_config, fileStatus.FAILURE, data=data,
+        self.__recordRun(ctx, input_config, fileStatus.FAILURE,
+                         row_count=row_count, column_count=column_count,
                          duration_s=duration_s, error=error)

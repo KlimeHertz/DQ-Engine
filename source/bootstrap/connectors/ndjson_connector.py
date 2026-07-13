@@ -14,15 +14,23 @@ class NDJSONLoader(abstractConnector):
     def __init__(self, file_path: str):
         self.file_path = file_path
 
-    def load(self, params: dict = None) -> pl.DataFrame:
+    def load(self, params: dict = None) -> pl.LazyFrame:
         """
-        Loads an NDJSON file and returns a Polars DataFrame.
+        Opens an NDJSON file as a lazy scan, so downstream stages stream over
+        it instead of materializing the whole file in memory.
 
         @param params : Unused; NDJSON needs no format options.
-        @return       : A Polars DataFrame.
-        @raise NDJSONReadError : If the file cannot be read.
+        @return       : A Polars LazyFrame backed by an NDJSON scan.
+        @raise NDJSONReadError : If the file cannot be opened or its schema inferred.
         """
-        return self.readNDJSON()
+        try:
+            lf = pl.scan_ndjson(self.file_path)
+            # probe the schema now so an unreadable file fails here with
+            # connector attribution instead of mid-pipeline
+            lf.collect_schema()
+            return lf
+        except Exception as e:
+            raise NDJSONReadError(f"'{self.file_path}': {e}") from e
 
     def readNDJSON(self) -> pl.DataFrame:
         """
