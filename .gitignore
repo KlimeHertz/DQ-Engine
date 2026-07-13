@@ -4,3 +4,7 @@
 # benchmark artifacts (baseline.json IS committed)
 benchmarks/data/
 benchmarks/results.ndjson
+
+# build artifacts
+.coverage
+*.egg-info/
