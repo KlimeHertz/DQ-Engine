@@ -17,7 +17,9 @@ def profile(client_name: str = typer.Argument(..., help="The name of the project
                                          help="Select the context by project name (no prompt)."),
             run_id: str = typer.Option(None, "--run-id", help="Select the context by run id (no prompt)."),
             sample_size: int = typer.Option(None, "--sample-size", min=1,
-                                            help="Compute profiling statistics on a sample of ~N rows.")):
+                                            help="Compute profiling statistics on a sample of ~N rows."),
+            redact: bool = typer.Option(False, "--redact",
+                                        help="Suppress raw data values (min/quartiles/max) in the report.")):
     """
     Profile the data to generate a profiling report inside the output folder.
     The profiling flow is owned by the core AuditPipeline; this command only
@@ -34,6 +36,6 @@ def profile(client_name: str = typer.Argument(..., help="The name of the project
 
     pipeline = AuditPipeline()
     input_config = pipeline.loadInputConfig(ctx, config_file)
-    result = pipeline.profile(ctx, input_config, sample_size=sample_size)
+    result = pipeline.profile(ctx, input_config, sample_size=sample_size, redact=redact)
 
     typer.echo(f"Profiling report saved to: {result.report_path}")

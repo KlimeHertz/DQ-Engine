@@ -74,7 +74,8 @@ class reportEngine:
                        profile: dict | None = None,
                        inferred_schema: dict | None = None,
                        dataset_name: str | None = None,
-                       previous: dict | None = None) -> str:
+                       previous: dict | None = None,
+                       redacted: bool = False) -> str:
         """
         Generates the HTML data quality report from the provided engine results.
         @param score : The dataQualityScore returned by scoringEngine.compileScore() (optional).
@@ -110,6 +111,8 @@ class reportEngine:
             meta_parts.append(f"Generated {escape(generated_at)}")
             if score is not None:
                 meta_parts.append(f"Scored at {escape(score.scored_at)}")
+            if redacted:
+                meta_parts.append("Values redacted")
             meta_html = '<span class="sep">·</span>'.join(meta_parts)
 
             return renderPage(
@@ -130,7 +133,8 @@ class reportEngine:
                    profile: dict | None = None,
                    inferred_schema: dict | None = None,
                    dataset_name: str | None = None,
-                   previous: dict | None = None) -> str:
+                   previous: dict | None = None,
+                   redacted: bool = False) -> str:
         """
         Generates the HTML data quality report and writes it to a file.
         @param output_path : The path of the .html file to write.
@@ -151,6 +155,7 @@ class reportEngine:
                 inferred_schema=inferred_schema,
                 dataset_name=dataset_name,
                 previous=previous,
+                redacted=redacted,
             )
 
             directory = os.path.dirname(os.path.abspath(output_path))

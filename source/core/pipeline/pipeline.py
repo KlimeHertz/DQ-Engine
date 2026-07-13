@@ -21,6 +21,7 @@ from source.helpers.metadata_repository import MetadataRepository, fileStatus
 from source.logger import get_logger
 from source.reporting.json_report_engine import jsonReportEngine
 from source.reporting.profiling_report_engine import profilingReportEngine
+from source.reporting.redaction import redactConstraints, redactProfile
 from source.reporting.report_engine import reportEngine
 
 _logger = get_logger("pipeline")
@@ -54,7 +55,7 @@ class AuditPipeline:
         return fileManager.validateJsonFile(config_path)
 
     def run(self, ctx, input_config: dict, sample_size: int = None,
-            backend: str = "polars") -> AuditResult:
+            backend: str = "polars", redact: bool = False) -> AuditResult:
         """
         Runs the full audit pipeline and writes the data quality report into
         the context's output directory.
@@ -64,6 +65,9 @@ class AuditPipeline:
                              deterministic systematic sample of ~this many
                              rows; validation always runs on the full data.
         @param backend : The validation backend ("polars" default, "duckdb").
+        @param redact : When True, raw data values (min/quartiles/max and
+                        inferred value bounds) are suppressed in the report
+                        and JSON outputs; scoring still uses real statistics.
         @return : An AuditResult with the report path and every intermediate result.
         @raise DQEngineError : Re-raised from any failing stage after the
                                failure is recorded in the run history.
@@ -107,6 +111,12 @@ class AuditPipeline:
                 inferred_schema=inferred_schema,
             )
 
+            if redact:
+                # scoring above used the real statistics; everything from
+                # here on (report, JSON, returned result) sees the redacted copy
+                profile = redactProfile(profile)
+                constraints = redactConstraints(constraints)
+
             dataset_name = self.__datasetName(ctx, input_config)
             previous = self.__previousScore(ctx)
             report_path = reportEngine().saveReport(
@@ -117,6 +127,7 @@ class AuditPipeline:
                 inferred_schema=inferred_schema,
                 dataset_name=dataset_name,
                 previous=previous,
+                redacted=redact,
             )
 
             duration_s = time.perf_counter() - started
@@ -136,6 +147,7 @@ class AuditPipeline:
                 previous_run_id=previous["run_id"] if previous else None,
                 previous_overall_score=previous["overall_score"] if previous else None,
                 score_delta=(score.overall_score - previous["overall_score"]) if previous else None,
+                redacted=redact,
             )
             # machine-readable counterpart of the HTML report; written before
             # the run is recorded so a serialization failure counts as FAILURE
@@ -153,7 +165,8 @@ class AuditPipeline:
                                  duration_s=time.perf_counter() - started)
             raise
 
-    def profile(self, ctx, input_config: dict, sample_size: int = None) -> ProfileResult:
+    def profile(self, ctx, input_config: dict, sample_size: int = None,
+                redact: bool = False) -> ProfileResult:
         """
         Runs the profiling-only pipeline and writes the profiling report into
         the context's output directory.
@@ -171,12 +184,15 @@ class AuditPipeline:
             data = self.__loadData(input_config)
             profile, row_count = self.__profileStage(data, sample_size)
             column_count = len(profile.columns)
+            if redact:
+                profile = redactProfile(profile)
 
             dataset_name = self.__datasetName(ctx, input_config)
             report_path = profilingReportEngine().saveReport(
                 os.path.join(ctx.outputDir, f"data_profiling_report_{ctx.runId}.html"),
                 profile,
                 dataset_name=dataset_name,
+                redacted=redact,
             )
 
             duration_s = time.perf_counter() - started

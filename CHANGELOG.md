@@ -25,6 +25,11 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- `--redact` on `audit` and `profile`: suppresses literal data values
+  (min/quartiles/median/max and inferred value bounds) in the HTML and
+  JSON outputs while scoring still uses real statistics; plus a
+  `SECURITY.md` documenting the engine's posture (no network calls,
+  credential references, PII in reports, safe rule expressions).
 - Retention: `prune CLIENT_NAME --keep-days N / --keep-runs N [--dry-run]`
   deletes old runs from the metadata history tables (reports on disk are
   never touched), so scheduled daily audits don't grow the database

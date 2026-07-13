@@ -48,7 +48,8 @@ class profilingReportEngine:
     def __init__(self, title: str = "Data Profiling Report"):
         self.title = title
 
-    def generateReport(self, profile: dict, dataset_name: str | None = None) -> str:
+    def generateReport(self, profile: dict, dataset_name: str | None = None,
+                       redacted: bool = False) -> str:
         """
         Generates the HTML data profiling report from the profiling engine output.
         @param profile : The dictionary returned by profilingEngine.profileData().
@@ -75,6 +76,8 @@ class profilingReportEngine:
             meta_parts.append(f"Generated {escape(generated_at)}")
             if profile.sampled:
                 meta_parts.append(f"Sampled ({profile.sample_size:,} of {profile.total_row_count:,} rows)")
+            if redacted:
+                meta_parts.append("Values redacted")
             meta_html = '<span class="sep">·</span>'.join(meta_parts)
 
             return renderPage(
@@ -88,7 +91,8 @@ class profilingReportEngine:
         except Exception as e:
             raise ReportGenerationError(f"Failed to generate data profiling report: {e}") from e
 
-    def saveReport(self, output_path: str, profile: dict, dataset_name: str | None = None) -> str:
+    def saveReport(self, output_path: str, profile: dict, dataset_name: str | None = None,
+                   redacted: bool = False) -> str:
         """
         Generates the HTML data profiling report and writes it to a file.
         @param output_path : The path of the .html file to write.
@@ -98,7 +102,7 @@ class profilingReportEngine:
         @raise ReportGenerationError : If the report cannot be generated or written.
         """
         try:
-            report = self.generateReport(profile, dataset_name=dataset_name)
+            report = self.generateReport(profile, dataset_name=dataset_name, redacted=redacted)
 
             directory = os.path.dirname(os.path.abspath(output_path))
             os.makedirs(directory, exist_ok=True)

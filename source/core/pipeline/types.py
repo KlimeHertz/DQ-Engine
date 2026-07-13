@@ -35,6 +35,8 @@ class AuditResult:
     previous_run_id: str | None = None
     previous_overall_score: float | None = None
     score_delta: float | None = None
+    # True when raw data values were suppressed in this result (--redact)
+    redacted: bool = False
 
 
 @dataclass

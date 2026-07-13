@@ -125,7 +125,7 @@ as `"env:VAR_NAME"` instead (see the sqlite row below and `SECURITY.md`).
 dq-engine audit CLIENT_NAME [--config-file PATH | -cf PATH]
                              [--project NAME | -p NAME] [--run-id ID]
                              [--fail-under SCORE] [--sample-size N]
-                             [--backend polars|duckdb]
+                             [--backend polars|duckdb] [--redact]
 ```
 
 Runs load → profile → schema/semantic-type/constraint inference → rule
@@ -165,6 +165,11 @@ differs (DuckDB uses RE2, polars uses Rust's regex crate); the common subset
 behaves identically. Both backends are verified to produce identical rule
 outcomes by the test suite.
 
+`--redact` suppresses raw data values in the report and JSON outputs — a
+min on an email column *is* a customer email. Aggregates (counts, null %,
+mean, std) stay; scores are computed from the real statistics either way.
+See `SECURITY.md` for the full posture.
+
 `--fail-under SCORE` turns the audit into a quality gate: when the overall
 score (0–100) is below the gate, the command exits with code 3 *after*
 writing all reports and recording the run — so a scheduler or CI job can
@@ -176,7 +181,7 @@ diagnosis. See [Exit codes](#exit-codes).
 ```
 dq-engine profile CLIENT_NAME [--config-file PATH | -cf PATH]
                                [--project NAME | -p NAME] [--run-id ID]
-                               [--sample-size N]
+                               [--sample-size N] [--redact]
 ```
 
 Same context/config resolution as `audit`, but only loads and profiles the
