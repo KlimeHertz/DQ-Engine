@@ -25,6 +25,10 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- Retention: `prune CLIENT_NAME --keep-days N / --keep-runs N [--dry-run]`
+  deletes old runs from the metadata history tables (reports on disk are
+  never touched), so scheduled daily audits don't grow the database
+  unbounded.
 - Score trends: `history --trend [--project NAME]` shows the per-project
   score evolution with deltas; audit reports gain a "vs previous run"
   comparison strip (overall + per-dimension) and the JSON results carry

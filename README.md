@@ -219,6 +219,19 @@ the previous audit. The audit report itself also shows a "vs previous run"
 comparison (overall and per-dimension deltas), and the JSON results carry
 `previous_run_id`/`previous_overall_score`/`score_delta`.
 
+### `prune CLIENT_NAME` — retention for the metadata database
+
+```
+dq-engine prune CLIENT_NAME [--keep-days N] [--keep-runs N] [--dry-run]
+```
+
+Under scheduled daily audits the history tables grow unbounded; `prune`
+deletes old runs from the metadata database (at least one criterion is
+required — a run is kept when it satisfies every given one). Only metadata
+rows are deleted (`processed_files`, `errors`, `run_scores`, …); report and
+log files in the output directories are never touched. `--dry-run` reports
+what would go without deleting.
+
 ### Metadata database location
 
 Contexts and history live in `DQEngine.db`, at a stable per-user location

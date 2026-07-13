@@ -274,6 +274,11 @@ class ValidatorBackendError(DQEngineError):
     exit_code  = 2
 
 
+class HistoryPruneError(DQEngineError):
+    error_code = "E043"
+    error_msg  = "Failed to prune the run history"
+
+
 class QualityGateError(DQEngineError):
     """
     The audit itself succeeded but the overall score is below the gate the

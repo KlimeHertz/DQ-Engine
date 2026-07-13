@@ -8,6 +8,7 @@ from source.helpers.errors import (
     DQEngineError,
     ErrorLogError,
     ErrorsHistoryError,
+    HistoryPruneError,
     ProcessedFileLogError,
     ProcessedFilesHistoryError,
     RunScoreLogError,
@@ -294,6 +295,83 @@ class MetadataRepository:
             raise
         except Exception as e:
             raise ScoreHistoryError(str(e)) from e
+
+    # tables holding per-run history; contexts are configuration, never pruned
+    HISTORY_TABLES = ("processed_files", "processed_files_metadata", "errors", "run_scores")
+
+    def pruneHistory(self, client_name: str, keep_days: int = None, keep_runs: int = None,
+                     dry_run: bool = False) -> dict:
+        """
+        Deletes old run history for a client — metadata rows only, never
+        report files on disk. A run is kept when it satisfies EVERY given
+        retention criterion: newer than keep_days (last activity), and among
+        the newest keep_runs runs. Contexts are configuration and are never
+        pruned.
+
+        @param client_name : The name of the project owner.
+        @param keep_days : Keep runs whose last activity is at most this many
+                           days old.
+        @param keep_runs : Keep at most this many most-recent runs.
+        @param dry_run : When True, nothing is deleted; the counts report
+                         what would be.
+        @return : {"runs": n, "<table>": rows_deleted_per_table...}.
+        @raise HistoryPruneError : If no criterion is given or the pruning fails.
+        """
+        import datetime as _datetime
+
+        if keep_days is None and keep_runs is None:
+            raise HistoryPruneError("at least one of keep_days / keep_runs is required")
+        try:
+            # last activity per run, dialect-free: decided in Python
+            activity = {}
+            for row in self.__execute(
+                    "SELECT run_id, MAX(processed_at) AS last_at FROM processed_files "
+                    "WHERE client_name = :client_name GROUP BY run_id",
+                    {"client_name": client_name}):
+                activity[row["run_id"]] = str(row["last_at"])
+            for row in self.__execute(
+                    "SELECT run_id, MAX(scored_at) AS last_at FROM run_scores "
+                    "WHERE client_name = :client_name GROUP BY run_id",
+                    {"client_name": client_name}):
+                last = str(row["last_at"])
+                if row["run_id"] not in activity or last > activity[row["run_id"]]:
+                    activity[row["run_id"]] = last
+
+            ordered = sorted(activity, key=lambda run_id: activity[run_id], reverse=True)
+            keep = set(ordered)
+            if keep_runs is not None:
+                keep &= set(ordered[:keep_runs])
+            if keep_days is not None:
+                cutoff = (_datetime.datetime.now() - _datetime.timedelta(days=keep_days)
+                          ).strftime("%Y-%m-%d %H:%M:%S")
+                keep &= {run_id for run_id in ordered if activity[run_id] >= cutoff}
+            prune = [run_id for run_id in ordered if run_id not in keep]
+
+            counts = {"runs": len(prune)}
+            for table in self.HISTORY_TABLES:
+                counts[table] = 0
+            if not prune:
+                return counts
+
+            placeholders = ", ".join(f":r{i}" for i in range(len(prune)))
+            params = {"client_name": client_name}
+            params.update({f"r{i}": run_id for i, run_id in enumerate(prune)})
+            for table in self.HISTORY_TABLES:
+                rows = self.__execute(
+                    f"SELECT COUNT(*) AS n FROM {table} "
+                    f"WHERE client_name = :client_name AND run_id IN ({placeholders})",
+                    params)
+                counts[table] = rows[0]["n"]
+                if not dry_run and counts[table]:
+                    self.__execute(
+                        f"DELETE FROM {table} "
+                        f"WHERE client_name = :client_name AND run_id IN ({placeholders})",
+                        params)
+            return counts
+        except DQEngineError:
+            raise
+        except Exception as e:
+            raise HistoryPruneError(str(e)) from e
 
     # ------------------------------------------------------------------ history reads
 
