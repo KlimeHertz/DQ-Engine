@@ -25,6 +25,18 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- `cross_column_consistency` is implemented: a safe one-comparison
+  expression (`"end_date >= start_date"`, offsets and literals supported)
+  compiled to a polars expression — never evaluated as Python — validated at
+  load time, evaluated in the same streaming pass as every other rate rule.
+- `data_latency` is implemented as a rate rule: a row is valid when
+  `now − column ≤ max_age_days` (new required parameter `max_age_days`;
+  safe to add since the rule was rejected at load until now).
+  `cross_table_consistency` remains deferred: it presupposes a second data
+  source, which the single-input `config.json` cannot express. Design
+  sketch for later: a `reference` parameter holding a full input-config
+  dict, loaded through the connector factory and evaluated as a left-join
+  containment rate.
 - Per-rule `severity` (`critical`/`high`/`medium`/`low`; presentational —
   report ordering and JSON payload, never part of the score) and `weight`
   (> 0; weighted average within the rule's dimension) as optional keys on

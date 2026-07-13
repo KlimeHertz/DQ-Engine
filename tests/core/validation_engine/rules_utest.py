@@ -21,12 +21,11 @@ class TestRuleSpecsCatalogue(unittest.TestCase):
                 f"RULE_SPECS['{spec.name}'].method = '{spec.method}' is not a polars_validator method",
             )
 
-    def test_unimplemented_rules_are_the_documented_three(self):
+    def test_only_cross_table_consistency_remains_unimplemented(self):
+        # it presupposes a second data source, which the single-input
+        # config.json cannot express yet (see CHANGELOG for the design sketch)
         unimplemented = {name for name, spec in RULE_SPECS.items() if not spec.implemented}
-        self.assertEqual(
-            unimplemented,
-            {"cross_column_consistency", "cross_table_consistency", "data_latency"},
-        )
+        self.assertEqual(unimplemented, {"cross_table_consistency"})
 
     def test_every_spec_has_dimension_and_fix(self):
         for spec in RULE_SPECS.values():
@@ -84,10 +83,9 @@ class TestParseRules(unittest.TestCase):
 
     def test_unimplemented_rule_raises_at_parse_time(self):
         # §1.6's long-term home: unimplemented rules fail at load, not mid-audit
-        for name in ("cross_column_consistency", "cross_table_consistency", "data_latency"):
-            with self.assertRaises(ConfigLoadError) as cm:
-                parseRules([{"rule_name": name}])
-            self.assertIn("not implemented", str(cm.exception))
+        with self.assertRaises(ConfigLoadError) as cm:
+            parseRules([{"rule_name": "cross_table_consistency"}])
+        self.assertIn("not implemented", str(cm.exception))
 
     def test_custom_rule_is_rejected_from_config(self):
         with self.assertRaises(ConfigLoadError) as cm:
@@ -153,8 +151,9 @@ class TestValidatorSupports(unittest.TestCase):
         self.assertTrue(self.validator.supports(rule))
 
     def test_does_not_support_unimplemented_rules(self):
-        rule = Rule(rule_id="x#0", name="data_latency", dimension="timeliness",
-                    params={"column_id": "a", "threshold": 0.9}, column_id="a")
+        rule = Rule(rule_id="x#0", name="cross_table_consistency", dimension="consistency",
+                    params={"table_name": "t", "column_id": "a", "threshold": 0.9,
+                            "consistency_rule": "a >= 0"}, column_id="a")
         self.assertFalse(self.validator.supports(rule))
 
     def test_does_not_support_unknown_rules(self):

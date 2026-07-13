@@ -54,11 +54,13 @@ RULE_SPECS = {spec.name: spec for spec in (
              "Remove or rename the unexpected column, or update the expected schema."),
     RuleSpec("column_order_check", "schema", ("column_id", "expected_order"), "columnOrderCheck",
              "Reorder the columns to match the expected schema."),
-    # consistency (not implemented by any backend yet — rejected at load time)
+    # consistency
     RuleSpec("cross_column_consistency", "consistency", ("column_ids", "threshold", "consistency_rule"),
              "crossColumnConsistency",
-             "Review the business rule linking the columns and fix the inconsistent records.",
-             implemented=False),
+             "Review the business rule linking the columns and fix the inconsistent records."),
+    # cross_table_consistency is deferred: it presupposes a second data
+    # source, which the single-input config.json cannot express yet — a
+    # multi-source config design comes first (see CHANGELOG).
     RuleSpec("cross_table_consistency", "consistency", ("table_name", "column_id", "threshold", "consistency_rule"),
              "crossTableConsistency",
              "Review the reference table and fix the records that break the consistency rule.",
@@ -66,9 +68,8 @@ RULE_SPECS = {spec.name: spec for spec in (
     # timeliness
     RuleSpec("data_freshness", "timeliness", ("column_id", "threshold"), "dataFreshness",
              "Check the pipeline schedule; the data is not refreshed often enough."),
-    RuleSpec("data_latency", "timeliness", ("column_id", "threshold"), "dataLatency",
-             "Reduce the ingestion delay; the data arrives too late.",
-             implemented=False),
+    RuleSpec("data_latency", "timeliness", ("column_id", "max_age_days", "threshold"), "dataLatency",
+             "Reduce the ingestion delay; the data arrives too late."),
     # custom (programmatic only: rule_function is a callable, so it cannot
     # come from a YAML rules file — parseRules rejects it)
     RuleSpec("custom_rule", "custom", ("rule_function", "params"), "customRule",
@@ -180,6 +181,18 @@ def parseRules(raw_rules: list[dict[str, object]], source: str = "") -> list[Rul
             )
 
         params = {k: v for k, v in raw.items() if k != "rule_name" and k not in OPTIONAL_PARAMS}
+
+        if name == "cross_column_consistency":
+            # the expression grammar is validated at load time, like every
+            # other config problem — a typo'd rule never reaches the audit
+            from source.core.validation_engine.expressions import parseConsistencyExpression
+            try:
+                parseConsistencyExpression(params.get("consistency_rule"),
+                                           params.get("column_ids") or [])
+            except ValueError as e:
+                raise ConfigLoadError(
+                    f"Invalid consistency_rule for rule '{name}' (rule #{index}{origin}): {e}"
+                ) from e
         rules.append(Rule(
             rule_id=f"{name}#{index}",
             name=name,

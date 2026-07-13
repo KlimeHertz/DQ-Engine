@@ -5,6 +5,7 @@ import polars as pl
 
 from source.core.polars_compat import collectStreaming, toLazy
 from source.core.validation_engine.backends.avalidator import AValidator
+from source.core.validation_engine.expressions import parseConsistencyExpression
 from source.core.validation_engine.rules import RULE_SPECS, Rule, columnIdOf
 from source.core.validation_engine.types import RuleOutcome, ScalarOutcome, ValidationResults
 
@@ -44,6 +45,11 @@ def _resolve_dtype(data_type):
             f"Unknown data type '{data_type}'. Supported names: {sorted(set(_DTYPE_ALIASES))}."
         )
     raise ValueError(f"Unsupported data type specifier: {data_type!r}.")
+
+
+def _now() -> datetime.datetime:
+    """Current wall-clock time; module-level so tests can freeze it."""
+    return datetime.datetime.now()
 
 
 @dataclass(frozen=True)
@@ -205,8 +211,17 @@ class polars_validator(AValidator):
     def columnOrderCheck(self, column_id, expected_order):
         return self.columns.index(column_id) == expected_order
 
-    def crossColumnConsistency(self, column_ids, threshold, consistency_rule: pl.Expr):
-        raise NotImplementedError("Rule 'cross_column_consistency' is not implemented yet.")
+    def crossColumnConsistency(self, column_ids, threshold, consistency_rule):
+        # the safe grammar ("end_date >= start_date") compiles to a polars
+        # comparison; a null on either side is not valid (applyRateRule's
+        # fill_null(False) counts those rows as failures)
+        expression = parseConsistencyExpression(consistency_rule, column_ids)
+        return self.applyRateRule(
+            "cross_column_consistency",
+            expression.toPolars(),
+            threshold,
+            columnIdOf({"column_ids": column_ids}),
+        )
 
     def crossTableConsistency(self, table_name, column_id, threshold, consistency_rule: pl.Expr):
         raise NotImplementedError("Rule 'cross_table_consistency' is not implemented yet.")
@@ -217,12 +232,23 @@ class polars_validator(AValidator):
         ).item()
         if latest_timestamp is None:
             return False
-        current_timestamp = datetime.datetime.now()
+        current_timestamp = _now()
         freshness = current_timestamp - latest_timestamp.replace(tzinfo=None)
         return freshness.days <= threshold
 
-    def dataLatency(self, column_id, threshold):
-        raise NotImplementedError("Rule 'data_latency' is not implemented yet.")
+
+
+    def dataLatency(self, column_id, max_age_days, threshold):
+        # a row is valid when its timestamp is at most max_age_days old;
+        # threshold keeps its universal meaning (minimum share of valid rows).
+        # Unparseable/null timestamps are not valid.
+        cutoff = _now() - datetime.timedelta(days=max_age_days)
+        return self.applyRateRule(
+            "data_latency",
+            pl.col(column_id).cast(pl.Datetime, strict=False) >= pl.lit(cutoff),
+            threshold,
+            column_id,
+        )
 
     def customRule(self, rule_function, params):
         # custom rules are programmatic-only and receive an eager DataFrame,

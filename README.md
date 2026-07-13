@@ -284,13 +284,27 @@ score as a weighted average.
 | `type_check` | schema | `column_id`, `expected_type` |
 | `column_not_in_schema` | schema | `column_id` |
 | `column_order_check` | schema | `column_id`, `expected_order` |
+| `cross_column_consistency` | consistency | `column_ids`, `threshold`, `consistency_rule` |
 | `data_freshness` | timeliness | `column_id`, `threshold` |
+| `data_latency` | timeliness | `column_id`, `max_age_days`, `threshold` |
+
+`cross_column_consistency` takes a safe one-comparison expression, e.g.
+`"end_date >= start_date"`, `"total >= subtotal"`, `"ship_date <= order_date
++ 30"`, `"status != 'unknown'"` — column vs column/number/quoted-string with
+an optional numeric offset, operators `>= <= > < == !=`. Every referenced
+column must be listed in `column_ids`; bad grammar fails at load time, and a
+row with a null on either side counts as a failure. Arbitrary Python is
+deliberately not accepted.
+
+`data_latency` counts a row valid when `now − column ≤ max_age_days`
+(unparseable timestamps are invalid); `threshold` keeps its usual meaning.
+Contrast with `data_freshness`, which checks only the newest row's age.
 
 Not yet implemented (rejected at load time, so you find out immediately if
-you write one): `cross_column_consistency`, `cross_table_consistency`,
-`data_latency`. `custom_rule` takes a Python callable and can only be used
-programmatically against `AuditPipeline`/`polars_validator` directly, not
-from a YAML file.
+you write one): `cross_table_consistency` — planned; it requires multi-source
+configuration that `config.json` cannot express yet. `custom_rule` takes a
+Python callable and can only be used programmatically against
+`AuditPipeline`/`polars_validator` directly, not from a YAML file.
 
 Example:
 
