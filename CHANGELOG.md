@@ -25,6 +25,11 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- Per-stage timing: every audit records wall seconds per pipeline stage
+  (load/profile/infer/validate/score/recommend/report/serialize) — in the
+  JSON results, in `run_scores.stage_timings`, and as one INFO line per
+  stage in the per-run log — so a slow run is diagnosable without a
+  profiler.
 - `--redact` on `audit` and `profile`: suppresses literal data values
   (min/quartiles/median/max and inferred value bounds) in the HTML and
   JSON outputs while scoring still uses real statistics; plus a

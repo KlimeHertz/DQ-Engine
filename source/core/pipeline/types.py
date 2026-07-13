@@ -37,6 +37,9 @@ class AuditResult:
     score_delta: float | None = None
     # True when raw data values were suppressed in this result (--redact)
     redacted: bool = False
+    # wall seconds per pipeline stage (load/profile/infer/validate/score/
+    # recommend/report/serialize) — diagnose a slow run without a profiler
+    stage_timings: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass

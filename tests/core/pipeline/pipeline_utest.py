@@ -332,6 +332,44 @@ class TestRunScoreRecording(PipelineTestCase):
         self.assertIsNotNone(result.score)
 
 
+class TestStageTimings(PipelineTestCase):
+    STAGES = {"load", "profile", "infer", "validate", "score", "recommend", "report", "serialize"}
+
+    def test_every_stage_is_timed(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertEqual(set(result.stage_timings), self.STAGES)
+        for stage, seconds in result.stage_timings.items():
+            self.assertGreaterEqual(seconds, 0.0, stage)
+
+    def test_stage_sum_does_not_exceed_total_duration(self):
+        result = self.pipeline.run(self.ctx, self.input_config)
+        self.assertLessEqual(sum(result.stage_timings.values()),
+                             result.duration_s + 0.05)
+
+    def test_timings_flow_into_the_json_results(self):
+        import json as _json
+        result = self.pipeline.run(self.ctx, self.input_config)
+        with open(result.json_report_path, encoding="utf-8") as f:
+            payload = _json.load(f)
+        # serialization cannot time itself into its own output; every
+        # earlier stage must be present
+        self.assertLessEqual(self.STAGES - {"serialize"}, set(payload["stage_timings"]))
+
+    def test_timings_are_recorded_in_run_scores(self):
+        import json as _json
+        self.pipeline.run(self.ctx, self.input_config)
+        recorded = self.repository.logRunScore.call_args.args[0]
+        timings = _json.loads(recorded["stage_timings"])
+        self.assertEqual(set(timings), self.STAGES)
+
+    def test_stage_lines_land_in_the_run_log(self):
+        with self.assertLogs("dq_engine.pipeline", level="INFO") as captured:
+            self.pipeline.run(self.ctx, self.input_config)
+        stage_lines = [r.getMessage() for r in captured.records if r.getMessage().startswith("stage=")]
+        self.assertGreaterEqual(len(stage_lines), 7)
+        self.assertTrue(any("stage=validate" in line for line in stage_lines))
+
+
 class TestValidationBackendSelection(PipelineTestCase):
     def test_duckdb_backend_runs_rate_rules_end_to_end(self):
         import pytest

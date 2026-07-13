@@ -27,6 +27,33 @@ from source.reporting.report_engine import reportEngine
 _logger = get_logger("pipeline")
 
 
+class _StageTimer:
+    """
+    Times the pipeline stages: `with timer.stage("validate"): ...` records
+    the stage's wall seconds and logs one INFO line per stage (landing in the
+    per-run JSON-Lines log), so a slow run is diagnosable without a profiler.
+    """
+
+    def __init__(self):
+        self.timings = {}
+        self._name = None
+        self._started = None
+
+    def stage(self, name: str) -> "_StageTimer":
+        self._name = name
+        return self
+
+    def __enter__(self):
+        self._started = time.perf_counter()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        elapsed = time.perf_counter() - self._started
+        self.timings[self._name] = round(self.timings.get(self._name, 0.0) + elapsed, 6)
+        _logger.info(f"stage={self._name} seconds={elapsed:.3f}")
+        return False
+
+
 class AuditPipeline:
     """
     Core orchestrator of the audit flow (load -> profile -> infer -> validate ->
@@ -73,43 +100,50 @@ class AuditPipeline:
                                failure is recorded in the run history.
         """
         started = time.perf_counter()
+        timer = _StageTimer()
         row_count = column_count = None
         try:
-            data = self.__loadData(input_config)
+            with timer.stage("load"):
+                data = self.__loadData(input_config)
 
-            profile, row_count = self.__profileStage(data, sample_size)
+            with timer.stage("profile"):
+                profile, row_count = self.__profileStage(data, sample_size)
             column_count = len(profile.columns)
 
             # schema and semantic-type inference sample anyway (documented
             # 1000 rows), so they work on an eager systematic sample instead
             # of forcing the full dataset into memory
-            sample = self.__sampleForInference(data, row_count)
-            inference_engine = InferenceEngine(sample)
-            inferred_schema = inference_engine.inferSchema(sample)
-            inferred_schema = inference_engine.inferSemanticTypes(sample, inferred_schema)
-            # constraint inference streams over the full dataset, reusing the
-            # profile computed above (no re-profiling)
-            profile, constraints = inference_engine.inferConstraints(
-                data, inferred_schema, profile=profile, row_count=row_count)
+            with timer.stage("infer"):
+                sample = self.__sampleForInference(data, row_count)
+                inference_engine = InferenceEngine(sample)
+                inferred_schema = inference_engine.inferSchema(sample)
+                inferred_schema = inference_engine.inferSemanticTypes(sample, inferred_schema)
+                # constraint inference streams over the full dataset, reusing
+                # the profile computed above (no re-profiling)
+                profile, constraints = inference_engine.inferConstraints(
+                    data, inferred_schema, profile=profile, row_count=row_count)
 
-            rules = config_manager(ctx).loadRulesConfig()
-            validator = validatorFactory.get(backend, data)
-            unsupported = [rule.name for rule in rules if not validator.supports(rule)]
-            if unsupported:
-                raise ValidationError(f"Rule(s) not supported by the validation backend: {unsupported}")
-            validation_results = validator.validate(rules)
+            with timer.stage("validate"):
+                rules = config_manager(ctx).loadRulesConfig()
+                validator = validatorFactory.get(backend, data)
+                unsupported = [rule.name for rule in rules if not validator.supports(rule)]
+                if unsupported:
+                    raise ValidationError(f"Rule(s) not supported by the validation backend: {unsupported}")
+                validation_results = validator.validate(rules)
 
-            score = scoringEngine().compileScore(
-                validation_results=validation_results,
-                profile=profile,
-                inferred_schema=inferred_schema,
-            )
-            recommendations = recommendationEngine().compileRecommendations(
-                score=score,
-                validation_results=validation_results,
-                profile=profile,
-                inferred_schema=inferred_schema,
-            )
+            with timer.stage("score"):
+                score = scoringEngine().compileScore(
+                    validation_results=validation_results,
+                    profile=profile,
+                    inferred_schema=inferred_schema,
+                )
+            with timer.stage("recommend"):
+                recommendations = recommendationEngine().compileRecommendations(
+                    score=score,
+                    validation_results=validation_results,
+                    profile=profile,
+                    inferred_schema=inferred_schema,
+                )
 
             if redact:
                 # scoring above used the real statistics; everything from
@@ -119,16 +153,17 @@ class AuditPipeline:
 
             dataset_name = self.__datasetName(ctx, input_config)
             previous = self.__previousScore(ctx)
-            report_path = reportEngine().saveReport(
-                os.path.join(ctx.outputDir, f"data_quality_report_{ctx.runId}.html"),
-                score=score,
-                recommendations=recommendations,
-                profile=profile,
-                inferred_schema=inferred_schema,
-                dataset_name=dataset_name,
-                previous=previous,
-                redacted=redact,
-            )
+            with timer.stage("report"):
+                report_path = reportEngine().saveReport(
+                    os.path.join(ctx.outputDir, f"data_quality_report_{ctx.runId}.html"),
+                    score=score,
+                    recommendations=recommendations,
+                    profile=profile,
+                    inferred_schema=inferred_schema,
+                    dataset_name=dataset_name,
+                    previous=previous,
+                    redacted=redact,
+                )
 
             duration_s = time.perf_counter() - started
             result = AuditResult(
@@ -148,17 +183,19 @@ class AuditPipeline:
                 previous_overall_score=previous["overall_score"] if previous else None,
                 score_delta=(score.overall_score - previous["overall_score"]) if previous else None,
                 redacted=redact,
+                stage_timings=timer.timings,
             )
             # machine-readable counterpart of the HTML report; written before
             # the run is recorded so a serialization failure counts as FAILURE
-            result.json_report_path = jsonReportEngine().saveResults(
-                os.path.join(ctx.outputDir, f"data_quality_report_{ctx.runId}.json"),
-                result,
-            )
+            with timer.stage("serialize"):
+                result.json_report_path = jsonReportEngine().saveResults(
+                    os.path.join(ctx.outputDir, f"data_quality_report_{ctx.runId}.json"),
+                    result,
+                )
 
             self.__recordRun(ctx, input_config, fileStatus.SUCCESS,
                              row_count=row_count, column_count=column_count, duration_s=duration_s)
-            self.__recordScore(ctx, dataset_name, score)
+            self.__recordScore(ctx, dataset_name, score, stage_timings=timer.timings)
             return result
         except DQEngineError as e:
             self.__recordFailure(ctx, input_config, e, row_count=row_count, column_count=column_count,
@@ -381,7 +418,7 @@ class AuditPipeline:
             _logger.warning(f"Failed to look up the previous score: {e}")
             return None
 
-    def __recordScore(self, ctx, dataset_name: str, score) -> None:
+    def __recordScore(self, ctx, dataset_name: str, score, stage_timings: dict = None) -> None:
         """
         private
         Records the audit's score in run_scores for trend analysis. Same
@@ -400,7 +437,7 @@ class AuditPipeline:
                 "dimension_scores": json.dumps({
                     dimension: ds.score for dimension, ds in score.dimension_scores.items()
                 }),
-                "stage_timings": None,
+                "stage_timings": json.dumps(stage_timings) if stage_timings else None,
                 "scored_at": score.scored_at,
             })
         except Exception as e:
