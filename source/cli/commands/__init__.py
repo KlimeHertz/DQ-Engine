@@ -3,6 +3,7 @@ from . import (
     history,
     init,
     profile,
+    rules_cmd,
 )
 
 __all__ = [
@@ -10,5 +11,5 @@ __all__ = [
     "history",
     "init",
     "profile",
+    "rules_cmd",
 ]
-

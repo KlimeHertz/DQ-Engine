@@ -13,6 +13,7 @@ from source.core.profiling_engine import profilingEngine
 from source.core.recommendation_engine import recommendationEngine
 from source.core.scoring_engine import scoringEngine
 from source.core.validation_engine.backends.factory import validatorFactory
+from source.core.validation_engine.rules import parseRules
 from source.helpers.errors import DQEngineError, ValidationError
 from source.helpers.filemanager import fileManager
 from source.helpers.metadata_repository import MetadataRepository, fileStatus
@@ -188,6 +189,75 @@ class AuditPipeline:
             self.__recordFailure(ctx, input_config, e, row_count=row_count, column_count=column_count,
                                  duration_s=time.perf_counter() - started)
             raise
+
+    def suggestRules(self, ctx, input_config: dict) -> list:
+        """
+        Profiles the dataset, infers its schema and semantic types, and turns
+        the recommendation engine's suggested_rule payloads into a starter
+        rule list — the onboarding path from "no rules yet" to a reviewed
+        rules.yaml. Every suggestion is guaranteed to round-trip through
+        parseRules (validated here before returning).
+
+        @param ctx : The execution context.
+        @param input_config : The validated input-data configuration.
+        @return : A list of rule dictionaries, sorted by column then rule name.
+        @raise DQEngineError : Re-raised from any failing stage.
+        """
+        data = self.__loadData(input_config)
+        profile, row_count = self.__profileStage(data, None)
+
+        sample = self.__sampleForInference(data, row_count)
+        inference_engine = InferenceEngine(sample)
+        inferred_schema = inference_engine.inferSchema(sample)
+        inferred_schema = inference_engine.inferSemanticTypes(sample, inferred_schema)
+
+        engine = recommendationEngine()
+        suggestions = {}
+        for per_column in (engine.recommendFromProfile(profile),
+                           engine.recommendFromInference(inferred_schema)):
+            for recs in per_column.values():
+                for rec in recs:
+                    if rec.suggested_rule is None:
+                        continue
+                    payload = dict(rec.suggested_rule)
+                    key = (payload.get("rule_name"), payload.get("column_id"))
+                    # first source wins: profile-derived before inference-derived
+                    suggestions.setdefault(key, payload)
+
+        rules = []
+        for (rule_name, column), payload in suggestions.items():
+            if rule_name == "range":
+                payload = self.__enrichRangePayload(payload, profile.columns.get(column))
+                if payload is None:
+                    continue
+            rules.append(payload)
+        rules.sort(key=lambda r: (str(r.get("column_id", "")), str(r["rule_name"])))
+
+        # the emitted file must load through the same path a user's file does
+        parseRules(rules, source="suggested rules")
+        return rules
+
+    @staticmethod
+    def __enrichRangePayload(payload: dict, column_profile) -> dict:
+        """
+        private
+        The range suggestion needs min/max bounds parseRules requires: the
+        Tukey fences (quartiles ± 1.5·IQR) when the profile has quartiles,
+        the observed min/max otherwise, or no suggestion at all.
+        """
+        if column_profile is None:
+            return None
+        q25, q75 = column_profile.q25, column_profile.q75
+        if isinstance(q25, (int, float)) and isinstance(q75, (int, float)):
+            iqr = q75 - q25
+            payload.setdefault("min_value", q25 - 1.5 * iqr)
+            payload.setdefault("max_value", q75 + 1.5 * iqr)
+            return payload
+        if isinstance(column_profile.min, (int, float)) and isinstance(column_profile.max, (int, float)):
+            payload.setdefault("min_value", column_profile.min)
+            payload.setdefault("max_value", column_profile.max)
+            return payload
+        return None
 
     # ------------------------------------------------------------------ private
 

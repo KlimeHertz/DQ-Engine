@@ -25,6 +25,9 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- `rules suggest`: profiles the dataset and writes the recommendation
+  engine's suggested rules as a ready-to-load starter `rules.yaml`
+  (guaranteed to parse; `range` suggestions carry Tukey-fence bounds).
 - `cross_column_consistency` is implemented: a safe one-comparison
   expression (`"end_date >= start_date"`, offsets and literals supported)
   compiled to a polars expression — never evaluated as Python — validated at

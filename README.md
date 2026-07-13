@@ -93,6 +93,7 @@ rules:
 ```
 dq-engine audit acme --project demo
 dq-engine profile acme --project demo
+dq-engine rules suggest acme --project demo    # bootstrap a rules.yaml
 dq-engine history --clientname acme --historytype PROCESSED_FILE
 ```
 
@@ -182,6 +183,23 @@ Same context/config resolution as `audit`, but only loads and profiles the
 data (no rule validation), writing `data_profiling_report_<run-id>.html` and
 the same per-run `log_<run-id>.json`. Useful for exploring a new dataset
 before writing rules for it.
+
+### `rules suggest CLIENT_NAME` — bootstrap a rules file
+
+```
+dq-engine rules suggest CLIENT_NAME [--config-file PATH | -cf PATH]
+                                     [--project NAME | -p NAME] [--run-id ID]
+                                     [--output PATH | -o PATH] [--force]
+```
+
+Profiles the dataset, infers its schema and semantic types, and writes the
+recommendation engine's suggested rules (`not_null` for gappy columns,
+`range` with Tukey-fence bounds for outlier-prone numerics, `type_castable`
+for stringly-typed columns, `regex` for detected semantic types like emails)
+as a ready-to-load `rules.suggested.yaml` in the context's input directory.
+Every emitted rule is guaranteed to parse; a header comment reminds you to
+review thresholds before adopting. This is the onboarding path: suggest,
+review, then point `--rulesconfig` at the file.
 
 ### `history` — inspect past runs
 
