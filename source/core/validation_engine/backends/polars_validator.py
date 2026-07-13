@@ -101,7 +101,7 @@ class polars_validator(AValidator):
         return spec is not None and spec.implemented and hasattr(self, spec.method)
 
     def validate(self, rules):
-        expr_results = []
+        expr_results = []   # (rule, RuleResult) pairs, so outcome metadata survives
         scalar_results = []
 
         for rule in rules:
@@ -110,21 +110,24 @@ class polars_validator(AValidator):
                 raise ValueError(f"Unknown rule '{rule.name}'.")
             result = getattr(self, spec.method)(**rule.params)
             if isinstance(result, RuleResult):
-                expr_results.append(result)
+                expr_results.append((rule, result))
             else:
                 scalar_results.append(ScalarOutcome(
                     rule_name=rule.name,
                     result=result,
                     column_id=rule.column_id,
+                    rule_id=getattr(rule, "rule_id", None),
+                    severity=getattr(rule, "severity", "medium"),
+                    weight=getattr(rule, "weight", 1.0),
                 ))
 
         evaluated = []
         if expr_results:
-            exprs = [r.resultExpr.alias(f"rule_{i}") for i, r in enumerate(expr_results)]
+            exprs = [r.resultExpr.alias(f"rule_{i}") for i, (_, r) in enumerate(expr_results)]
             # every rate rule is a pure aggregation, so all of them evaluate
             # in one streaming pass over the data
             row = collectStreaming(self.lf.select(exprs)).row(0, named=True)
-            for i in range(len(expr_results)):
+            for i, (rule, _) in enumerate(expr_results):
                 outcome = row[f"rule_{i}"]
                 evaluated.append(RuleOutcome(
                     rule_name=outcome["rule_name"],
@@ -134,6 +137,9 @@ class polars_validator(AValidator):
                     threshold=outcome["threshold"],
                     is_valid=outcome["is_valid"],
                     column_id=outcome["column_id"],
+                    rule_id=getattr(rule, "rule_id", None),
+                    severity=getattr(rule, "severity", "medium"),
+                    weight=getattr(rule, "weight", 1.0),
                 ))
 
         return ValidationResults(expression_results=evaluated, scalar_results=scalar_results)

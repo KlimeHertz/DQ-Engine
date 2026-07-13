@@ -107,6 +107,43 @@ class TestParseRules(unittest.TestCase):
         self.assertEqual(parseRules([]), [])
 
 
+class TestSeverityAndWeight(unittest.TestCase):
+    """Optional per-rule keys: accepted everywhere, validated eagerly, kept
+    out of params so dispatch signatures never see them."""
+
+    def test_defaults_applied(self):
+        rules = parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9}])
+        self.assertEqual(rules[0].severity, "medium")
+        self.assertEqual(rules[0].weight, 1.0)
+
+    def test_severity_and_weight_accepted_and_normalized(self):
+        rules = parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9,
+                             "severity": "Critical", "weight": 3}])
+        self.assertEqual(rules[0].severity, "critical")
+        self.assertEqual(rules[0].weight, 3.0)
+
+    def test_optional_keys_stay_out_of_params(self):
+        rules = parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9,
+                             "severity": "high", "weight": 2}])
+        self.assertNotIn("severity", rules[0].params)
+        self.assertNotIn("weight", rules[0].params)
+
+    def test_invalid_severity_rejected_at_load(self):
+        from source.helpers.errors import ConfigLoadError
+        with self.assertRaises(ConfigLoadError) as cm:
+            parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9,
+                         "severity": "urgent"}], source="rules.yaml")
+        self.assertIn("severity", str(cm.exception))
+        self.assertIn("rules.yaml", str(cm.exception))
+
+    def test_invalid_weight_rejected_at_load(self):
+        from source.helpers.errors import ConfigLoadError
+        for bad in (0, -1, "heavy", True):
+            with self.assertRaises(ConfigLoadError, msg=repr(bad)):
+                parseRules([{"rule_name": "not_null", "column_id": "a", "threshold": 0.9,
+                             "weight": bad}])
+
+
 class TestValidatorSupports(unittest.TestCase):
     def setUp(self):
         self.validator = polars_validator(pl.DataFrame({"a": [1]}))

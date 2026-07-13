@@ -70,6 +70,9 @@ class scoringEngine:
                     valid_rate=valid_rate,
                     threshold=float(result.threshold),
                     column_id=result.column_id,
+                    rule_id=getattr(result, "rule_id", None),
+                    severity=getattr(result, "severity", "medium"),
+                    weight=getattr(result, "weight", 1.0),
                 ))
 
             for result in validation_results.scalar_results:
@@ -80,6 +83,9 @@ class scoringEngine:
                     score=100.0 if passed else 0.0,
                     passed=passed,
                     column_id=result.column_id,
+                    rule_id=getattr(result, "rule_id", None),
+                    severity=getattr(result, "severity", "medium"),
+                    weight=getattr(result, "weight", 1.0),
                 ))
 
             dimension_scores = self.__aggregateDimensions(rule_scores)
@@ -239,9 +245,12 @@ class scoringEngine:
         dimension_scores = {}
         for dimension, rules in grouped.items():
             passed = [rule for rule in rules if rule.passed]
+            # weighted average within the dimension: a rule's configured
+            # weight scales its contribution (all defaults = plain average)
+            total_weight = sum(rule.weight for rule in rules)
             dimension_scores[dimension] = dimensionScore(
                 dimension=dimension,
-                score=sum(rule.score for rule in rules) / len(rules),
+                score=sum(rule.score * rule.weight for rule in rules) / total_weight,
                 weight=self.dimension_weights.get(dimension, 0.0),
                 rule_count=len(rules),
                 passed_count=len(passed),

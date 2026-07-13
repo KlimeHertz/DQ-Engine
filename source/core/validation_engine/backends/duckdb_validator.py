@@ -89,6 +89,9 @@ class duckdb_validator(AValidator):
                 threshold=threshold,
                 is_valid=valid_rate >= threshold,
                 column_id=rule.column_id,
+                rule_id=getattr(rule, "rule_id", None),
+                severity=getattr(rule, "severity", "medium"),
+                weight=getattr(rule, "weight", 1.0),
             ))
         return ValidationResults(expression_results=outcomes, scalar_results=[])
 

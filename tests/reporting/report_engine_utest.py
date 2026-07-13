@@ -147,6 +147,34 @@ class TestSaveReport(unittest.TestCase):
             self.assertFalse(os.path.exists(path))
 
 
+class TestRuleSectionSeverity(unittest.TestCase):
+    """Configured severities show as chips and order failed rules first,
+    most severe first."""
+
+    def test_severity_chip_and_header_present(self):
+        df = pl.DataFrame({"id": [1, 2, None]})
+        validation = polars_validator(df).validate(parseRules([
+            {"rule_name": "not_null", "column_id": "id", "threshold": 0.9,
+             "severity": "critical"},
+        ]))
+        score = scoringEngine().compileScore(validation_results=validation)
+        html = reportEngine().generateReport(score=score)
+        self.assertIn("Severity", html)
+        self.assertIn("critical", html)
+
+    def test_failed_critical_ordered_before_failed_low(self):
+        df = pl.DataFrame({"id": [1, 2, None], "email": [None, None, None]})
+        validation = polars_validator(df).validate(parseRules([
+            {"rule_name": "not_null", "column_id": "id", "threshold": 1.0,
+             "severity": "low"},
+            {"rule_name": "not_null", "column_id": "email", "threshold": 1.0,
+             "severity": "critical"},
+        ]))
+        score = scoringEngine().compileScore(validation_results=validation)
+        html = reportEngine().generateReport(score=score)
+        self.assertLess(html.find("email"), html.find(">id<"))
+
+
 class TestRuleSectionColumnAttribution(unittest.TestCase):
     """
     Guards §2.1: the rule results table shows which column each rule was

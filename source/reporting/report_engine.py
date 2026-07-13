@@ -38,6 +38,15 @@ class reportEngine:
         "LOW": "warning",
     }
 
+    # per-rule configured severities (rules.yaml), ranked for report ordering
+    RULE_SEVERITY_LEVELS = {
+        "critical": "critical",
+        "high": "serious",
+        "medium": "warning",
+        "low": "good",
+    }
+    RULE_SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
     STATUS_COLORS = {
         "good": "#0ca30c",
         "warning": "#fab219",
@@ -230,16 +239,24 @@ class reportEngine:
             return ""
 
         rows = []
-        ordered = sorted(score.rule_scores, key=lambda rule: (rule.passed, -rule.score))
+        # failed rules first, most severe first, then worst score
+        ordered = sorted(score.rule_scores, key=lambda rule: (
+            rule.passed,
+            self.RULE_SEVERITY_RANK.get(getattr(rule, "severity", "medium"), 2),
+            -rule.score,
+        ))
         for rule in ordered:
             status = ('good', "Pass") if rule.passed else ('critical', "Fail")
             threshold = f"{self.__fmt(rule.threshold * 100)}%" if rule.threshold is not None else "—"
             column = escape(rule.column_id) if getattr(rule, "column_id", None) else '<span class="muted">—</span>'
+            severity = getattr(rule, "severity", "medium")
+            severity_level = self.RULE_SEVERITY_LEVELS.get(severity, "warning")
             rows.append(
                 "<tr>"
                 f'<td class="name"><code>{escape(rule.rule_name)}</code></td>'
                 f"<td>{column}</td>"
                 f"<td>{escape(rule.dimension)}</td>"
+                f"<td>{self.__badge(severity_level, severity)}</td>"
                 f"<td>{self.__badge(status[0], status[1])}</td>"
                 f'<td class="num">{self.__fmt(rule.score)}</td>'
                 f'<td class="num">{self.__fmt(rule.valid_count)}</td>'
@@ -249,7 +266,7 @@ class reportEngine:
             )
 
         table = self.__table(
-            ["Rule", "Column", "Dimension", "Status", ('num', "Score"),
+            ["Rule", "Column", "Dimension", "Severity", "Status", ('num', "Score"),
              ('num', "Valid"), ('num', "Invalid"), ('num', "Threshold")],
             rows,
         )

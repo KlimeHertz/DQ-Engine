@@ -11,6 +11,14 @@
 # Most rules take a `threshold` between 0 and 1: the rule passes when at
 # least that share of rows is valid. `data_freshness` is the one exception —
 # its threshold is a number of days (see below).
+#
+# Every rule also accepts two OPTIONAL keys:
+#   severity: critical | high | medium (default) | low
+#       Presentational: report ordering and the JSON payload (so a wrapper
+#       can page on failed critical rules). Never changes the score.
+#   weight: number > 0 (default 1.0)
+#       Scales the rule's contribution to its dimension's score (weighted
+#       average within the dimension).
 
 rules:
   # --- completeness -----------------------------------------------------
@@ -19,6 +27,8 @@ rules:
   - rule_name: not_null
     column_id: customer_email
     threshold: 0.99
+    severity: critical    # a page, not a note (optional; default: medium)
+    weight: 2.0           # counts double within completeness (optional)
 
   # --- validity -----------------------------------------------------
 

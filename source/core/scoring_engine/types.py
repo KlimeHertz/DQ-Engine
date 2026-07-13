@@ -15,6 +15,9 @@ class ruleScore:
     valid_rate: float | None = None
     threshold: float | None = None
     column_id: str | None = None
+    rule_id: str | None = None
+    severity: str = "medium"
+    weight: float = 1.0
 
 
 @dataclass

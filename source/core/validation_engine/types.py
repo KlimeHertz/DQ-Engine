@@ -13,6 +13,9 @@ class RuleOutcome:
     threshold: float
     is_valid: bool
     column_id: str | None = None
+    rule_id: str | None = None
+    severity: str = "medium"
+    weight: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -23,6 +26,9 @@ class ScalarOutcome:
     rule_name: str
     result: bool
     column_id: str | None = None
+    rule_id: str | None = None
+    severity: str = "medium"
+    weight: float = 1.0
 
 
 @dataclass

@@ -76,16 +76,30 @@ RULE_SPECS = {spec.name: spec for spec in (
 )}
 
 
+# optional per-rule keys accepted in rules.yaml on every rule, kept out of
+# params so validator dispatch signatures stay untouched
+OPTIONAL_PARAMS = ("severity", "weight")
+SEVERITIES = ("critical", "high", "medium", "low")
+DEFAULT_SEVERITY = "medium"
+DEFAULT_WEIGHT = 1.0
+
+
 @dataclass(frozen=True)
 class Rule:
     """
     One configured rule instance, parsed and validated at load time.
+
+    severity is presentational (report ordering, JSON payloads, paging
+    decisions in wrappers) and never changes the score; weight changes the
+    rule's contribution to its dimension's score (weighted average).
     """
     rule_id: str                    # stable id, e.g. "not_null#0"
     name: str
     dimension: str
     params: dict[str, object] = field(compare=False)
     column_id: str | None = None
+    severity: str = DEFAULT_SEVERITY
+    weight: float = DEFAULT_WEIGHT
 
 
 def columnIdOf(params: dict[str, object]) -> str | None:
@@ -139,7 +153,7 @@ def parseRules(raw_rules: list[dict[str, object]], source: str = "") -> list[Rul
             )
 
         provided = {param for param in raw if param != "rule_name"}
-        unexpected = provided - set(spec.required_params)
+        unexpected = provided - set(spec.required_params) - set(OPTIONAL_PARAMS)
         if unexpected:
             raise ConfigLoadError(
                 f"Invalid parameter(s) {sorted(unexpected)} for rule '{name}' "
@@ -152,12 +166,27 @@ def parseRules(raw_rules: list[dict[str, object]], source: str = "") -> list[Rul
                 f"(rule #{index}{origin}). Expected parameters: {list(spec.required_params)}"
             )
 
-        params = {k: v for k, v in raw.items() if k != "rule_name"}
+        severity = raw.get("severity", DEFAULT_SEVERITY)
+        if not isinstance(severity, str) or severity.lower() not in SEVERITIES:
+            raise ConfigLoadError(
+                f"Invalid severity {severity!r} for rule '{name}' (rule #{index}{origin}). "
+                f"Must be one of: {', '.join(SEVERITIES)}."
+            )
+        weight = raw.get("weight", DEFAULT_WEIGHT)
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight <= 0:
+            raise ConfigLoadError(
+                f"Invalid weight {weight!r} for rule '{name}' (rule #{index}{origin}). "
+                f"Must be a number greater than 0."
+            )
+
+        params = {k: v for k, v in raw.items() if k != "rule_name" and k not in OPTIONAL_PARAMS}
         rules.append(Rule(
             rule_id=f"{name}#{index}",
             name=name,
             dimension=spec.dimension,
             params=params,
             column_id=columnIdOf(params),
+            severity=severity.lower(),
+            weight=float(weight),
         ))
     return rules

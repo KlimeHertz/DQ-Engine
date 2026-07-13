@@ -25,6 +25,10 @@ All notable changes to DQ Engine are documented here. The format follows
   negligible for a profile statistic).
 
 ### Added
+- Per-rule `severity` (`critical`/`high`/`medium`/`low`; presentational —
+  report ordering and JSON payload, never part of the score) and `weight`
+  (> 0; weighted average within the rule's dimension) as optional keys on
+  every rule in `rules.yaml`. Legacy rule files score identically.
 - `audit --backend duckdb`: a second validation backend running the rate
   rules as SQL over the loaded data (optional `duckdb` extra), proving the
   multi-backend `supports()/validate()` contract with a parity test suite.

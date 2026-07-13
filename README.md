@@ -260,6 +260,13 @@ with a message naming the rule, its index and the file — never mid-audit.
 Rate-based rules take a `threshold` between 0 and 1: the rule passes when at
 least that share of rows is valid.
 
+Every rule additionally accepts two optional keys: `severity`
+(`critical`/`high`/`medium`/`low`, default `medium`) — presentational only
+(report ordering and the JSON payload, so wrappers can page on failed
+critical rules), never part of the score — and `weight` (a number > 0,
+default `1.0`), which scales the rule's contribution to its dimension's
+score as a weighted average.
+
 | Rule | Dimension | Parameters |
 |---|---|---|
 | `not_null` | completeness | `column_id`, `threshold` |
